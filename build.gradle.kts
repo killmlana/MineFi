@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.minefi"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -19,7 +19,6 @@ dependencies {
 
     implementation(kotlin("stdlib"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.web3j:core:4.9.8")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
     implementation("org.xerial:sqlite-jdbc:3.45.1.0")
@@ -33,14 +32,24 @@ dependencies {
 
 tasks {
     shadowJar {
+        archiveBaseName.set("MineFi")
+        archiveVersion.set("${project.version}-mc1.16.2-26.4")
         archiveClassifier.set("")
         relocate("kotlin", "com.minefi.shaded.kotlin")
         relocate("okhttp3", "com.minefi.shaded.okhttp3")
         relocate("okio", "com.minefi.shaded.okio")
-        relocate("org.web3j", "com.minefi.shaded.web3j")
+        relocate("com.google.gson", "com.minefi.shaded.gson")
         relocate("com.google.zxing", "com.minefi.shaded.zxing")
         relocate("org.bouncycastle", "com.minefi.shaded.bouncycastle")
         relocate("org.bstats", "com.minefi.shaded.bstats")
+        exclude("org/sqlite/native/FreeBSD/**")
+        exclude("org/sqlite/native/Linux-Android/**")
+        exclude("org/sqlite/native/Linux/arm/**")
+        exclude("org/sqlite/native/Linux/armv6/**")
+        exclude("org/sqlite/native/Linux/armv7/**")
+        exclude("org/sqlite/native/Linux/ppc64/**")
+        exclude("org/sqlite/native/Linux-Musl/x86/**")
+        exclude("org/sqlite/native/Windows/armv7/**")
     }
     test {
         useJUnitPlatform()

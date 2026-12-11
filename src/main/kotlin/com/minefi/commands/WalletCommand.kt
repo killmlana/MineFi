@@ -1,6 +1,7 @@
 package com.minefi.commands
 
 import com.minefi.MineFiPlugin
+import com.minefi.chain.Ethereum
 import com.minefi.gui.BookGui
 import com.minefi.merkle.BalanceLeaf
 import com.minefi.merkle.MerkleTree
@@ -13,7 +14,6 @@ import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
 import org.bukkit.command.TabCompleter
 import org.bukkit.entity.Player
-import org.web3j.utils.Convert
 import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -315,7 +315,7 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
 
         val session = crypto.sessionManager.activeSessions[player.uniqueId] ?: return
 
-        val weiValue = Convert.toWei(BigDecimal.valueOf(amount), Convert.Unit.ETHER).toBigInteger()
+        val weiValue = Ethereum.toWei(BigDecimal.valueOf(amount))
         val hexValue = "0x" + weiValue.toString(16)
 
         player.sendMessage("§eSending §6$amount ETH §eto §f${to.take(6)}...${to.takeLast(4)}")
@@ -392,7 +392,7 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
         }
 
         val valid = MerkleTree.verify(proof, tree.root, MerkleTree.hashLeaf(leaf))
-        val ethBalance = Convert.fromWei(BigDecimal(weiBalance), Convert.Unit.ETHER)
+        val ethBalance = Ethereum.fromWei(weiBalance)
 
         player.sendMessage("§6§l━━━ Balance Verification ━━━")
         player.sendMessage("§7Crypto liability: §6${ethBalance.stripTrailingZeros().toPlainString()} ETH")

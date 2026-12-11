@@ -2,6 +2,7 @@ package com.minefi.provider
 
 import com.minefi.MineFiPlugin
 import com.minefi.chain.ChainService
+import com.minefi.chain.Ethereum
 import com.minefi.map.QrMapRenderer
 import com.minefi.relay.RelayClient
 import com.minefi.relay.SessionManager
@@ -10,7 +11,6 @@ import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.MapMeta
-import org.web3j.utils.Convert
 import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -126,7 +126,7 @@ class CryptoProvider : PaymentProvider {
             return future
         }
 
-        val weiValue = Convert.toWei(BigDecimal.valueOf(amount), Convert.Unit.ETHER).toBigInteger()
+        val weiValue = Ethereum.toWei(BigDecimal.valueOf(amount))
         val paddedAddress = session.walletAddress.removePrefix("0x").padStart(64, '0')
         val depositData = "0xf340fa01$paddedAddress"
         val hexValue = "0x" + weiValue.toString(16)
@@ -162,7 +162,7 @@ class CryptoProvider : PaymentProvider {
             return future
         }
 
-        val weiAmount = Convert.toWei(BigDecimal.valueOf(amount), Convert.Unit.ETHER).toBigInteger()
+        val weiAmount = Ethereum.toWei(BigDecimal.valueOf(amount))
 
         player.sendMessage("§eSign the withdrawal in your wallet app...")
 

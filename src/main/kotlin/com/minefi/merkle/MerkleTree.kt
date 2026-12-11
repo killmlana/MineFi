@@ -1,11 +1,9 @@
 package com.minefi.merkle
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider
+import com.minefi.chain.Ethereum
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
-import java.security.MessageDigest
-import java.security.Security
 
 data class BalanceLeaf(
     val address: String,
@@ -32,10 +30,6 @@ class MerkleTree(leaves: List<BalanceLeaf>) {
     private val leafIndex: Map<String, Int>
 
     init {
-        if (Security.getProvider("BC") == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
-
         val sorted = leaves.sortedBy { it.address.lowercase() }
         leafIndex = sorted.mapIndexed { i, leaf -> leaf.address.lowercase() to i }.toMap()
         leafHashes = sorted.map { hashLeaf(it) }
@@ -80,12 +74,12 @@ class MerkleTree(leaves: List<BalanceLeaf>) {
             val addressBytes = leaf.address.removePrefix("0x").lowercase().padStart(64, '0')
             val balanceBytes = leaf.balance.toString(16).padStart(64, '0')
             val packed = (addressBytes + balanceBytes).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-            return keccak256(keccak256(packed))
+            return Ethereum.keccak256(Ethereum.keccak256(packed))
         }
 
         fun hashPair(a: ByteArray, b: ByteArray): ByteArray {
             val (left, right) = if (a.toBigInt() <= b.toBigInt()) Pair(a, b) else Pair(b, a)
-            return keccak256(left + right)
+            return Ethereum.keccak256(left + right)
         }
 
         fun verify(proof: List<ByteArray>, root: ByteArray, leaf: ByteArray): Boolean {
@@ -94,11 +88,6 @@ class MerkleTree(leaves: List<BalanceLeaf>) {
                 hash = hashPair(hash, sibling)
             }
             return hash.contentEquals(root)
-        }
-
-        private fun keccak256(data: ByteArray): ByteArray {
-            val digest = MessageDigest.getInstance("KECCAK-256", "BC")
-            return digest.digest(data)
         }
 
         private fun ByteArray.toBigInt(): BigInteger = BigInteger(1, this)

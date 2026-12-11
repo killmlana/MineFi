@@ -22,7 +22,7 @@ Provider credits go through `creditDepositIfNew`; spending goes through `trySpen
 
 **`PaymentProvider`** is the interface every payment method implements. Three implementations ship in the repo (`CryptoProvider`, `StripeProvider`, `RazorpayProvider`). Adding a new one is covered in [PROVIDERS.md](PROVIDERS.md).
 
-**The relay/chain stack** under `relay/` and `chain/` is what makes the crypto provider work. `RelayClient` speaks raw WalletConnect v2 over WebSocket with Ed25519 JWT auth. `SessionManager` owns pairings, session keys (HKDF), tag-routed envelopes, and the two signing flows (EIP-712 and raw transactions). `ChainService` is a web3j wrapper that reads balances, sends transactions, and calls the vault contract.
+**The relay/chain stack** under `relay/` and `chain/` is what makes the crypto provider work. `RelayClient` speaks raw WalletConnect v2 over WebSocket with Ed25519 JWT auth. `SessionManager` owns pairings, session keys (HKDF), tag-routed envelopes, and the two signing flows (EIP-712 and raw transactions). `ChainService` uses EVM JSON-RPC to read balances, send signed transactions, and call the vault contract.
 
 **`MineFiVault.sol`** is the escrow contract. It has `deposit`, `withdraw` (server-relayed, player-signed via EIP-712), `updateBalanceRoot`, and `emergencyWithdraw`. It's in `test-server/hardhat/contracts/`.
 
@@ -78,7 +78,7 @@ The on-chain root is the players' escape hatch. If the server goes offline perma
 
 ## Threading model
 
-Commands, event handlers, GUI rendering, and the Vault callbacks all run on the main thread. Anything that does I/O — HTTP to Stripe/Razorpay, WalletConnect relay sends, web3j RPC calls, CoinGecko price fetches, Merkle root publishing — is dispatched to Bukkit's async scheduler. When async code needs to touch the world (send messages, manipulate inventory, open a book), it hops back to the main thread with `runTask`.
+Commands, event handlers, GUI rendering, and the Vault callbacks all run on the main thread. Anything that does I/O — HTTP to Stripe/Razorpay, WalletConnect relay sends, EVM RPC calls, CoinGecko price fetches, Merkle root publishing — is dispatched to Bukkit's async scheduler. When async code needs to touch the world (send messages, manipulate inventory, open a book), it hops back to the main thread with `runTask`.
 
 Database operations are synchronized rather than pooled. For plugin-scale write volume that's fine and it dodges a lot of complexity around connection pooling in SQLite.
 
@@ -88,7 +88,7 @@ Database operations are synchronized rather than pooled. For plugin-scale write 
 
 - Kotlin stdlib (plenty of plugins ship their own)
 - okhttp3, okio
-- web3j
+- Gson (JSON and JSON-RPC)
 - zxing (QR generation)
 - bouncycastle (Keccak-256, EIP-712)
 - bStats (anonymous usage metrics)

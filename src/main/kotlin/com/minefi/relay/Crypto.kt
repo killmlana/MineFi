@@ -3,7 +3,6 @@ package com.minefi.relay
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.params.HKDFParameters
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.security.*
 import java.util.Base64
 import javax.crypto.Cipher
@@ -17,12 +16,6 @@ data class KeyPairData(
 )
 
 object Crypto {
-
-    init {
-        if (Security.getProvider("BC") == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
-    }
 
     fun generateKeyPair(): KeyPairData {
         val kpg = KeyPairGenerator.getInstance("X25519")
