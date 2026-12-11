@@ -32,6 +32,17 @@ data class DepositRecord(
     val timestamp: Long,
 )
 
+data class SpendAllocation(
+    val depositId: Long,
+    val amount: BigDecimal,
+)
+
+data class SpendResult(
+    val amount: BigDecimal,
+    val newBalance: BigDecimal,
+    val allocations: List<SpendAllocation>,
+)
+
 data class TransactionRecord(
     val txHash: String,
     val playerUuid: UUID,
@@ -107,11 +118,24 @@ class Database(file: File) {
                 timestamp INTEGER NOT NULL
             )
         """)
+        conn.createStatement().executeUpdate("""
+            CREATE TABLE IF NOT EXISTS processed_payments (
+                provider TEXT NOT NULL,
+                tx_ref TEXT NOT NULL,
+                processed_at INTEGER NOT NULL,
+                PRIMARY KEY (provider, tx_ref)
+            )
+        """)
         try {
             conn.createStatement().executeUpdate("ALTER TABLE deposits ADD COLUMN wallet_address TEXT")
         } catch (_: Exception) {}
+        conn.createStatement().executeUpdate("""
+            INSERT OR IGNORE INTO processed_payments (provider, tx_ref, processed_at)
+            SELECT provider, tx_ref, timestamp FROM deposits WHERE tx_ref != ''
+        """)
     }
 
+    @Synchronized
     fun savePlayer(uuid: UUID, walletAddress: String, chainId: Int) {
         val stmt = conn.prepareStatement("""
             INSERT OR REPLACE INTO players (player_uuid, wallet_address, chain_id, connected_at)
@@ -124,6 +148,7 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun getPlayer(uuid: UUID): PlayerRecord? {
         val stmt = conn.prepareStatement("SELECT * FROM players WHERE player_uuid = ?")
         stmt.setString(1, uuid.toString())
@@ -137,6 +162,7 @@ class Database(file: File) {
         )
     }
 
+    @Synchronized
     fun deletePlayer(uuid: UUID) {
         val stmt = conn.prepareStatement("DELETE FROM players WHERE player_uuid = ?")
         stmt.setString(1, uuid.toString())
@@ -144,6 +170,7 @@ class Database(file: File) {
         deleteSession(uuid)
     }
 
+    @Synchronized
     fun saveSession(uuid: UUID, topic: String, symmetricKey: ByteArray, expiry: Long) {
         val stmt = conn.prepareStatement("""
             INSERT OR REPLACE INTO sessions (player_uuid, session_topic, symmetric_key, expiry)
@@ -156,6 +183,7 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun getSession(uuid: UUID): SessionRecord? {
         val stmt = conn.prepareStatement("SELECT * FROM sessions WHERE player_uuid = ?")
         stmt.setString(1, uuid.toString())
@@ -169,12 +197,14 @@ class Database(file: File) {
         )
     }
 
+    @Synchronized
     fun deleteSession(uuid: UUID) {
         val stmt = conn.prepareStatement("DELETE FROM sessions WHERE player_uuid = ?")
         stmt.setString(1, uuid.toString())
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun cleanExpiredSessions() {
         val now = System.currentTimeMillis() / 1000
         conn.prepareStatement("DELETE FROM sessions WHERE expiry < ?").apply {
@@ -183,6 +213,7 @@ class Database(file: File) {
         }
     }
 
+    @Synchronized
     fun getAllActiveSessions(): List<SessionRecord> {
         val now = System.currentTimeMillis() / 1000
         val rs = conn.prepareStatement("SELECT * FROM sessions WHERE expiry >= ?").apply {
@@ -200,6 +231,7 @@ class Database(file: File) {
         return results
     }
 
+    @Synchronized
     fun saveTransaction(tx: TransactionRecord) {
         val stmt = conn.prepareStatement("""
             INSERT OR REPLACE INTO transactions (tx_hash, player_uuid, from_address, to_address, amount, block_number, gas_used, status, timestamp)
@@ -217,6 +249,7 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun getTransactions(uuid: UUID, limit: Int = 50): List<TransactionRecord> {
         val rs = conn.prepareStatement(
             "SELECT * FROM transactions WHERE player_uuid = ? ORDER BY timestamp DESC LIMIT ?"
@@ -241,7 +274,14 @@ class Database(file: File) {
         return results
     }
 
-    fun saveDeposit(uuid: UUID, provider: String, chain: String, amount: BigDecimal, txRef: String, walletAddress: String? = null) {
+    private fun insertDeposit(
+        uuid: UUID,
+        provider: String,
+        chain: String,
+        amount: BigDecimal,
+        txRef: String,
+        walletAddress: String?,
+    ) {
         val stmt = conn.prepareStatement("""
             INSERT INTO deposits (player_uuid, provider, chain, wallet_address, amount, remaining, tx_ref, timestamp)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -257,9 +297,92 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
+    fun saveDeposit(
+        uuid: UUID,
+        provider: String,
+        chain: String,
+        amount: BigDecimal,
+        txRef: String,
+        walletAddress: String? = null,
+    ) {
+        require(amount > BigDecimal.ZERO) { "Deposit amount must be positive" }
+        insertDeposit(uuid, provider, chain, amount, txRef, walletAddress)
+        if (txRef.isNotBlank()) {
+            conn.prepareStatement("""
+                INSERT OR IGNORE INTO processed_payments (provider, tx_ref, processed_at)
+                VALUES (?, ?, ?)
+            """).apply {
+                setString(1, provider)
+                setString(2, txRef)
+                setLong(3, System.currentTimeMillis() / 1000)
+                executeUpdate()
+            }
+        }
+    }
+
+    /**
+     * Credits a provider deposit exactly once. The idempotency marker, source
+     * ledger row, and spendable balance are committed in one transaction.
+     * Returns the new balance, or null when the provider transaction was
+     * already processed.
+     */
+    @Synchronized
+    fun creditDepositIfNew(
+        uuid: UUID,
+        provider: String,
+        chain: String,
+        amount: BigDecimal,
+        txRef: String,
+        walletAddress: String? = null,
+    ): BigDecimal? {
+        require(amount > BigDecimal.ZERO) { "Deposit amount must be positive" }
+        require(txRef.isNotBlank()) { "Provider transaction reference is required" }
+
+        try {
+            conn.autoCommit = false
+            val inserted = conn.prepareStatement("""
+                INSERT OR IGNORE INTO processed_payments (provider, tx_ref, processed_at)
+                VALUES (?, ?, ?)
+            """).apply {
+                setString(1, provider)
+                setString(2, txRef)
+                setLong(3, System.currentTimeMillis() / 1000)
+            }.executeUpdate()
+
+            if (inserted == 0) {
+                conn.rollback()
+                return null
+            }
+
+            insertDeposit(uuid, provider, chain, amount, txRef, walletAddress)
+            val newBalance = getApprovedBalance(uuid) + amount
+            setApprovedBalance(uuid, newBalance)
+            conn.commit()
+            return newBalance
+        } catch (e: Exception) {
+            conn.rollback()
+            throw e
+        } finally {
+            conn.autoCommit = true
+        }
+    }
+
+    @Synchronized
+    fun isPaymentProcessed(provider: String, txRef: String): Boolean {
+        val rs = conn.prepareStatement("""
+            SELECT 1 FROM processed_payments WHERE provider = ? AND tx_ref = ?
+        """).apply {
+            setString(1, provider)
+            setString(2, txRef)
+        }.executeQuery()
+        return rs.next()
+    }
+
+    @Synchronized
     fun getDeposits(uuid: UUID): List<DepositRecord> {
         val rs = conn.prepareStatement(
-            "SELECT * FROM deposits WHERE player_uuid = ? ORDER BY timestamp ASC"
+            "SELECT * FROM deposits WHERE player_uuid = ? ORDER BY timestamp ASC, id ASC"
         ).apply { setString(1, uuid.toString()) }.executeQuery()
         val results = mutableListOf<DepositRecord>()
         while (rs.next()) {
@@ -280,21 +403,13 @@ class Database(file: File) {
 
     @Synchronized
     fun fifoSpend(uuid: UUID, amount: BigDecimal) {
+        require(amount > BigDecimal.ZERO) { "Spend amount must be positive" }
         try {
             conn.autoCommit = false
-            var left = amount
             val deposits = getDeposits(uuid).filter { it.remaining > BigDecimal.ZERO }
-            for (dep in deposits) {
-                if (left <= BigDecimal.ZERO) break
-                val deduct = left.min(dep.remaining)
-                val newRemaining = dep.remaining - deduct
-                conn.prepareStatement("UPDATE deposits SET remaining = ? WHERE id = ?").apply {
-                    setString(1, newRemaining.toPlainString())
-                    setLong(2, dep.id)
-                    executeUpdate()
-                }
-                left -= deduct
-            }
+            val allocations = allocateSpend(deposits, amount)
+                ?: throw IllegalStateException("Deposit ledger has insufficient funds")
+            applySpendAllocations(deposits.associateBy { it.id }, allocations)
             conn.commit()
         } catch (e: Exception) {
             conn.rollback()
@@ -304,16 +419,139 @@ class Database(file: File) {
         }
     }
 
+    @Synchronized
+    fun trySpend(uuid: UUID, amount: BigDecimal): SpendResult? =
+        trySpend(uuid, amount) { true }
+
+    @Synchronized
+    fun trySpendCrypto(
+        uuid: UUID,
+        amount: BigDecimal,
+        chain: String,
+        walletAddress: String,
+    ): SpendResult? = trySpend(uuid, amount) { deposit ->
+        deposit.provider == "crypto" &&
+            deposit.chain == chain &&
+            (deposit.walletAddress == null || deposit.walletAddress.equals(walletAddress, ignoreCase = true))
+    }
+
+    private fun trySpend(
+        uuid: UUID,
+        amount: BigDecimal,
+        eligible: (DepositRecord) -> Boolean,
+    ): SpendResult? {
+        require(amount > BigDecimal.ZERO) { "Spend amount must be positive" }
+        try {
+            conn.autoCommit = false
+            val current = getApprovedBalance(uuid)
+            if (current < amount) {
+                conn.rollback()
+                return null
+            }
+
+            val deposits = getDeposits(uuid)
+                .filter { it.remaining > BigDecimal.ZERO && eligible(it) }
+            val allocations = allocateSpend(deposits, amount)
+            if (allocations == null) {
+                conn.rollback()
+                return null
+            }
+
+            applySpendAllocations(deposits.associateBy { it.id }, allocations)
+            val newBalance = current - amount
+            setApprovedBalance(uuid, newBalance)
+            conn.commit()
+            return SpendResult(amount, newBalance, allocations)
+        } catch (e: Exception) {
+            conn.rollback()
+            throw e
+        } finally {
+            conn.autoCommit = true
+        }
+    }
+
+    @Synchronized
+    fun refundSpend(uuid: UUID, spend: SpendResult): BigDecimal {
+        require(spend.amount > BigDecimal.ZERO) { "Refund amount must be positive" }
+        require(spend.allocations.fold(BigDecimal.ZERO) { total, it -> total + it.amount }
+            .compareTo(spend.amount) == 0) { "Refund allocations do not match spend amount" }
+
+        try {
+            conn.autoCommit = false
+            for (allocation in spend.allocations) {
+                val rs = conn.prepareStatement(
+                    "SELECT amount, remaining FROM deposits WHERE id = ? AND player_uuid = ?"
+                ).apply {
+                    setLong(1, allocation.depositId)
+                    setString(2, uuid.toString())
+                }.executeQuery()
+                if (!rs.next()) throw IllegalStateException("Deposit ${allocation.depositId} no longer exists")
+
+                val original = BigDecimal(rs.getString("amount"))
+                val remaining = BigDecimal(rs.getString("remaining"))
+                val restored = remaining + allocation.amount
+                if (restored > original) {
+                    throw IllegalStateException("Spend has already been refunded")
+                }
+                conn.prepareStatement("UPDATE deposits SET remaining = ? WHERE id = ?").apply {
+                    setString(1, restored.toPlainString())
+                    setLong(2, allocation.depositId)
+                    executeUpdate()
+                }
+            }
+
+            val newBalance = getApprovedBalance(uuid) + spend.amount
+            setApprovedBalance(uuid, newBalance)
+            conn.commit()
+            return newBalance
+        } catch (e: Exception) {
+            conn.rollback()
+            throw e
+        } finally {
+            conn.autoCommit = true
+        }
+    }
+
+    private fun allocateSpend(
+        deposits: List<DepositRecord>,
+        amount: BigDecimal,
+    ): List<SpendAllocation>? {
+        var left = amount
+        val allocations = mutableListOf<SpendAllocation>()
+        for (deposit in deposits) {
+            if (left <= BigDecimal.ZERO) break
+            val deduction = left.min(deposit.remaining)
+            allocations += SpendAllocation(deposit.id, deduction)
+            left -= deduction
+        }
+        return if (left.compareTo(BigDecimal.ZERO) == 0) allocations else null
+    }
+
+    private fun applySpendAllocations(
+        depositsById: Map<Long, DepositRecord>,
+        allocations: List<SpendAllocation>,
+    ) {
+        for (allocation in allocations) {
+            val deposit = depositsById[allocation.depositId]
+                ?: throw IllegalStateException("Unknown deposit ${allocation.depositId}")
+            val newRemaining = deposit.remaining - allocation.amount
+            conn.prepareStatement("UPDATE deposits SET remaining = ? WHERE id = ?").apply {
+                setString(1, newRemaining.toPlainString())
+                setLong(2, deposit.id)
+                executeUpdate()
+            }
+        }
+    }
+
+    @Synchronized
     fun getWithdrawableByChain(uuid: UUID, walletAddress: String? = null): Map<String, BigDecimal> {
         val sql = if (walletAddress != null) """
-            SELECT chain, SUM(CAST(remaining AS REAL)) as total
-            FROM deposits WHERE player_uuid = ? AND CAST(remaining AS REAL) > 0
-              AND (wallet_address = ? OR wallet_address IS NULL)
-            GROUP BY chain
+            SELECT chain, remaining FROM deposits
+            WHERE player_uuid = ? AND (wallet_address = ? OR wallet_address IS NULL)
+            ORDER BY timestamp ASC, id ASC
         """ else """
-            SELECT chain, SUM(CAST(remaining AS REAL)) as total
-            FROM deposits WHERE player_uuid = ? AND CAST(remaining AS REAL) > 0
-            GROUP BY chain
+            SELECT chain, remaining FROM deposits
+            WHERE player_uuid = ? ORDER BY timestamp ASC, id ASC
         """
         val stmt = conn.prepareStatement(sql)
         stmt.setString(1, uuid.toString())
@@ -321,11 +559,35 @@ class Database(file: File) {
         val rs = stmt.executeQuery()
         val results = mutableMapOf<String, BigDecimal>()
         while (rs.next()) {
-            results[rs.getString("chain")] = BigDecimal(rs.getString("total"))
+            val remaining = BigDecimal(rs.getString("remaining"))
+            if (remaining > BigDecimal.ZERO) {
+                val chain = rs.getString("chain")
+                results[chain] = (results[chain] ?: BigDecimal.ZERO) + remaining
+            }
         }
         return results
     }
 
+    @Synchronized
+    fun getCryptoWithdrawableByWallet(chain: String): Map<String, BigDecimal> {
+        val rs = conn.prepareStatement("""
+            SELECT wallet_address, remaining FROM deposits
+            WHERE provider = 'crypto' AND chain = ? AND wallet_address IS NOT NULL
+            ORDER BY timestamp ASC, id ASC
+        """).apply { setString(1, chain) }.executeQuery()
+
+        val results = mutableMapOf<String, BigDecimal>()
+        while (rs.next()) {
+            val remaining = BigDecimal(rs.getString("remaining"))
+            if (remaining > BigDecimal.ZERO) {
+                val address = rs.getString("wallet_address").lowercase()
+                results[address] = (results[address] ?: BigDecimal.ZERO) + remaining
+            }
+        }
+        return results
+    }
+
+    @Synchronized
     fun getApprovedBalance(uuid: UUID): BigDecimal {
         val stmt = conn.prepareStatement("SELECT approved_balance FROM balances WHERE player_uuid = ?")
         stmt.setString(1, uuid.toString())
@@ -334,7 +596,7 @@ class Database(file: File) {
         return BigDecimal(rs.getString("approved_balance"))
     }
 
-    fun setApprovedBalance(uuid: UUID, balance: BigDecimal) {
+    private fun setApprovedBalance(uuid: UUID, balance: BigDecimal) {
         val stmt = conn.prepareStatement("""
             INSERT OR REPLACE INTO balances (player_uuid, approved_balance)
             VALUES (?, ?)
@@ -344,6 +606,7 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun getAllBalances(): Map<UUID, BigDecimal> {
         val rs = conn.prepareStatement("SELECT player_uuid, approved_balance FROM balances WHERE approved_balance != '0'")
             .executeQuery()
@@ -401,6 +664,7 @@ class Database(file: File) {
         val createdAt: Long,
     )
 
+    @Synchronized
     fun savePendingPayment(sessionId: String, uuid: UUID, provider: String, amount: BigDecimal, currency: String) {
         val stmt = conn.prepareStatement("""
             INSERT OR REPLACE INTO pending_payments (session_id, player_uuid, provider, amount, currency, created_at)
@@ -415,6 +679,7 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
+    @Synchronized
     fun getPendingPayments(provider: String): List<PendingPayment> {
         val rs = conn.prepareStatement(
             "SELECT * FROM pending_payments WHERE provider = ?"
@@ -433,17 +698,20 @@ class Database(file: File) {
         return results
     }
 
+    @Synchronized
     fun deletePendingPayment(sessionId: String) {
         conn.prepareStatement("DELETE FROM pending_payments WHERE session_id = ?")
             .apply { setString(1, sessionId); executeUpdate() }
     }
 
+    @Synchronized
     fun cleanExpiredPendingPayments(maxAgeSeconds: Long = 86400) {
         val cutoff = System.currentTimeMillis() / 1000 - maxAgeSeconds
         conn.prepareStatement("DELETE FROM pending_payments WHERE created_at < ?")
             .apply { setLong(1, cutoff); executeUpdate() }
     }
 
+    @Synchronized
     fun close() {
         conn.close()
     }
