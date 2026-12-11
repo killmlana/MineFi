@@ -39,7 +39,6 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             build/libs/MineFi-*.jar \
             build/libs/MineFi-*.jar.sha256 \
-            --draft \
             --verify-tag \
             --title "MineFi ${GITHUB_REF_NAME}" \
             --notes-file "docs/releases/${GITHUB_REF_NAME}.md"
