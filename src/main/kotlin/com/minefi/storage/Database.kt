@@ -297,30 +297,6 @@ class Database(file: File) {
         stmt.executeUpdate()
     }
 
-    @Synchronized
-    fun saveDeposit(
-        uuid: UUID,
-        provider: String,
-        chain: String,
-        amount: BigDecimal,
-        txRef: String,
-        walletAddress: String? = null,
-    ) {
-        require(amount > BigDecimal.ZERO) { "Deposit amount must be positive" }
-        insertDeposit(uuid, provider, chain, amount, txRef, walletAddress)
-        if (txRef.isNotBlank()) {
-            conn.prepareStatement("""
-                INSERT OR IGNORE INTO processed_payments (provider, tx_ref, processed_at)
-                VALUES (?, ?, ?)
-            """).apply {
-                setString(1, provider)
-                setString(2, txRef)
-                setLong(3, System.currentTimeMillis() / 1000)
-                executeUpdate()
-            }
-        }
-    }
-
     /**
      * Credits a provider deposit exactly once. The idempotency marker, source
      * ledger row, and spendable balance are committed in one transaction.
@@ -399,24 +375,6 @@ class Database(file: File) {
             ))
         }
         return results
-    }
-
-    @Synchronized
-    fun fifoSpend(uuid: UUID, amount: BigDecimal) {
-        require(amount > BigDecimal.ZERO) { "Spend amount must be positive" }
-        try {
-            conn.autoCommit = false
-            val deposits = getDeposits(uuid).filter { it.remaining > BigDecimal.ZERO }
-            val allocations = allocateSpend(deposits, amount)
-                ?: throw IllegalStateException("Deposit ledger has insufficient funds")
-            applySpendAllocations(deposits.associateBy { it.id }, allocations)
-            conn.commit()
-        } catch (e: Exception) {
-            conn.rollback()
-            throw e
-        } finally {
-            conn.autoCommit = true
-        }
     }
 
     @Synchronized
@@ -604,55 +562,6 @@ class Database(file: File) {
         stmt.setString(1, uuid.toString())
         stmt.setString(2, balance.toPlainString())
         stmt.executeUpdate()
-    }
-
-    @Synchronized
-    fun getAllBalances(): Map<UUID, BigDecimal> {
-        val rs = conn.prepareStatement("SELECT player_uuid, approved_balance FROM balances WHERE approved_balance != '0'")
-            .executeQuery()
-        val results = mutableMapOf<UUID, BigDecimal>()
-        while (rs.next()) {
-            results[UUID.fromString(rs.getString("player_uuid"))] = BigDecimal(rs.getString("approved_balance"))
-        }
-        return results
-    }
-
-    @Synchronized
-    fun adjustApprovedBalance(uuid: UUID, delta: BigDecimal): BigDecimal {
-        try {
-            conn.autoCommit = false
-            val current = getApprovedBalance(uuid)
-            val newBalance = (current + delta).coerceAtLeast(BigDecimal.ZERO)
-            setApprovedBalance(uuid, newBalance)
-            conn.commit()
-            return newBalance
-        } catch (e: Exception) {
-            conn.rollback()
-            throw e
-        } finally {
-            conn.autoCommit = true
-        }
-    }
-
-    @Synchronized
-    fun tryDeduct(uuid: UUID, amount: BigDecimal): BigDecimal? {
-        try {
-            conn.autoCommit = false
-            val current = getApprovedBalance(uuid)
-            if (current < amount) {
-                conn.rollback()
-                return null
-            }
-            val newBalance = current - amount
-            setApprovedBalance(uuid, newBalance)
-            conn.commit()
-            return newBalance
-        } catch (e: Exception) {
-            conn.rollback()
-            throw e
-        } finally {
-            conn.autoCommit = true
-        }
     }
 
     data class PendingPayment(
