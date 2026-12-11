@@ -91,6 +91,7 @@ Database operations are synchronized rather than pooled. For plugin-scale write 
 - web3j
 - zxing (QR generation)
 - bouncycastle (Keccak-256, EIP-712)
+- bStats (anonymous usage metrics)
 
 ## Out of scope right now
 

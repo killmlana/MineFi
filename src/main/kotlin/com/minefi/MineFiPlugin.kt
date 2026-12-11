@@ -12,6 +12,7 @@ import com.minefi.provider.StripeProvider
 import com.minefi.storage.Database
 import com.minefi.vault.MineFiEconomy
 import net.milkbowl.vault.economy.Economy
+import org.bstats.bukkit.Metrics
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
@@ -28,6 +29,8 @@ class MineFiPlugin : JavaPlugin() {
 
     override fun onEnable() {
         saveDefaultConfig()
+        Metrics(this, 35996)
+        logger.info("Anonymous usage metrics are enabled through bStats. Opt out in plugins/bStats/config.yml.")
 
         db = Database(File(dataFolder, "minefi.db"))
         db.cleanExpiredSessions()

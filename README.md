@@ -23,6 +23,8 @@ MineFi is a server-side economy plugin that gives server operators a way to inte
 
 Balances are managed server-side in USD. The crypto path uses an on-chain escrow contract ([`MineFiVault.sol`](contracts/MineFiVault.sol)) with EIP-712 signed withdrawals and periodic Merkle root publishing, allowing players to verify their balances independently and recover funds directly from the contract if needed.
 
+MineFi reports anonymous usage statistics through [bStats](https://bstats.org/). Server owners can opt out in `plugins/bStats/config.yml`.
+
 ## Features
 
 **WalletConnect v2**

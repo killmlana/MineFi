@@ -24,6 +24,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
     implementation("org.xerial:sqlite-jdbc:3.45.1.0")
     implementation("com.google.code.gson:gson:2.10.1")
+    implementation("org.bstats:bstats-bukkit:3.2.1")
 
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
@@ -39,6 +40,7 @@ tasks {
         relocate("org.web3j", "com.minefi.shaded.web3j")
         relocate("com.google.zxing", "com.minefi.shaded.zxing")
         relocate("org.bouncycastle", "com.minefi.shaded.bouncycastle")
+        relocate("org.bstats", "com.minefi.shaded.bstats")
     }
     test {
         useJUnitPlatform()
