@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.minefi"
-version = "0.1.0"
+version = "1.0.0"
 
 repositories {
     mavenCentral()
@@ -14,12 +14,12 @@ repositories {
 }
 
 dependencies {
-    compileOnly("org.spigotmc:spigot-api:1.20.4-R0.1-SNAPSHOT")
+    compileOnly("org.spigotmc:spigot-api:1.16.2-R0.1-SNAPSHOT")
     compileOnly("com.github.MilkBowl:VaultAPI:1.7.1")
 
     implementation(kotlin("stdlib"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.web3j:core:4.10.3")
+    implementation("org.web3j:core:4.9.8")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
     implementation("org.xerial:sqlite-jdbc:3.45.1.0")
@@ -43,11 +43,17 @@ tasks {
     test {
         useJUnitPlatform()
     }
-    compileKotlin {
-        kotlinOptions.jvmTarget = "17"
+    processResources {
+        filesMatching("plugin.yml") {
+            expand("version" to project.version)
+        }
+    }
+    withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        kotlinOptions.jvmTarget = "11"
     }
 }
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(17))
+    targetCompatibility = JavaVersion.VERSION_11
 }

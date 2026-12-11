@@ -9,9 +9,9 @@
 <p>Economy plugin for Minecraft servers.<br>Integrates crypto wallets, card, and UPI payment processing with the Vault API.</p>
 <a href="https://minefi.saikia.me">Website</a>&nbsp;&nbsp;&bull;&nbsp;&nbsp;<a href="docs/CONFIGURATION.md">Configuration</a>&nbsp;&nbsp;&bull;&nbsp;&nbsp;<a href="docs/FEATURES.md">Features</a>&nbsp;&nbsp;&bull;&nbsp;&nbsp;<a href="docs/CONTRACT.md">Contract</a>
 <br><br>
-<img src="https://img.shields.io/badge/Minecraft-1.20%2B-62B47A?style=flat-square&logo=minecraft&logoColor=white" alt="Minecraft">
+<img src="https://img.shields.io/badge/Minecraft-1.16.2%E2%80%9326.4-62B47A?style=flat-square&logo=minecraft&logoColor=white" alt="Minecraft">
 <img src="https://img.shields.io/badge/Kotlin-1.9-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin">
-<img src="https://img.shields.io/badge/Java-17%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java">
+<img src="https://img.shields.io/badge/Java-11%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java">
 <img src="https://img.shields.io/badge/Vault-API-4B8BBE?style=flat-square" alt="Vault">
 <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT">
 <br><br>
@@ -153,8 +153,8 @@ Full reference in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ## Requirements
 
-* Spigot or Paper 1.20+
-* Java 17+
+* Spigot or Paper 1.16.2 through 26.4
+* Java 11 or newer, as required by the server version
 * [Vault](https://github.com/MilkBowl/VaultAPI) (for economy integration)
 * [WalletConnect Cloud](https://cloud.walletconnect.com) project ID (for crypto)
 * Stripe and/or Razorpay keys (for cards/UPI)
@@ -163,7 +163,7 @@ Full reference in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ```bash
 ./gradlew shadowJar
-cp build/libs/MineFi-0.1.0.jar /path/to/server/plugins/
+cp build/libs/MineFi-1.0.0.jar /path/to/server/plugins/
 ```
 
 Restart once to write `plugins/MineFi/config.yml`, fill in your keys, restart again.
