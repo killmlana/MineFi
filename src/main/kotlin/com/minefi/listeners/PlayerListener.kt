@@ -2,6 +2,7 @@ package com.minefi.listeners
 
 import com.minefi.MineFiPlugin
 import com.minefi.gui.BookGui
+import com.minefi.permissions.MineFiPermissions
 import com.minefi.provider.CryptoProvider
 import org.bukkit.Material
 import org.bukkit.event.EventHandler
@@ -36,7 +37,10 @@ class PlayerListener(private val plugin: MineFiPlugin) : Listener {
     fun onPlayerJoin(event: PlayerJoinEvent) {
         val player = event.player
         val hasWallet = player.inventory.contents.any { isWalletItem(it) }
-        if (!hasWallet) {
+        if (player.hasPermission(MineFiPermissions.WALLET) &&
+            player.hasPermission(MineFiPermissions.WALLET_ITEM) &&
+            !hasWallet
+        ) {
             player.inventory.addItem(createWalletItem())
         }
 
@@ -54,13 +58,19 @@ class PlayerListener(private val plugin: MineFiPlugin) : Listener {
         if (!isWalletItem(item)) return
 
         event.isCancelled = true
+        if (!event.player.hasPermission(MineFiPermissions.WALLET) ||
+            !event.player.hasPermission(MineFiPermissions.WALLET_ITEM)
+        ) {
+            event.player.sendMessage("§cYou do not have permission to use the MineFi wallet.")
+            return
+        }
         BookGui.openMainMenu(plugin, event.player)
     }
 
     @EventHandler
     fun onPlayerDropItem(event: PlayerDropItemEvent) {
         val item = event.itemDrop.itemStack
-        if (isWalletItem(item)) {
+        if (isWalletItem(item) && event.player.hasPermission(MineFiPermissions.WALLET_ITEM)) {
             event.isCancelled = true
             return
         }

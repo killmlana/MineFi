@@ -7,4 +7,81 @@ softdepend: [Vault]
 commands:
   wallet:
     description: Manage your crypto wallet connection
-    usage: /wallet <connect|disconnect|info|sign>
+    usage: /wallet <connect|disconnect|info|approve|withdraw|send|history|verify|sign>
+    permission: minefi.command.wallet
+    permission-message: You do not have permission to use the MineFi wallet.
+permissions:
+  minefi.player:
+    description: Grants the standard MineFi player experience
+    default: true
+    children:
+      minefi.command.wallet: true
+      minefi.command.wallet.*: true
+      minefi.item.wallet: true
+  minefi.admin:
+    description: Grants all MineFi permissions and bypasses
+    default: op
+    children:
+      minefi.player: true
+      minefi.bypass.withdraw-cooldown: true
+  minefi.command.wallet:
+    description: Opens the MineFi wallet and permits the base command
+    default: true
+  minefi.command.wallet.*:
+    description: Grants every MineFi wallet action
+    default: false
+    children:
+      minefi.command.wallet.connect: true
+      minefi.command.wallet.disconnect: true
+      minefi.command.wallet.deposit: true
+      minefi.command.wallet.deposit.crypto: true
+      minefi.command.wallet.deposit.stripe: true
+      minefi.command.wallet.deposit.razorpay: true
+      minefi.command.wallet.withdraw: true
+      minefi.command.wallet.info: true
+      minefi.command.wallet.history: true
+      minefi.command.wallet.verify: true
+      minefi.command.wallet.send: true
+      minefi.command.wallet.sign: true
+  minefi.command.wallet.connect:
+    description: Connects a crypto wallet
+    default: true
+  minefi.command.wallet.disconnect:
+    description: Disconnects a crypto wallet
+    default: true
+  minefi.command.wallet.deposit:
+    description: Opens deposit menus and starts deposits
+    default: true
+  minefi.command.wallet.deposit.crypto:
+    description: Starts WalletConnect crypto deposits
+    default: true
+  minefi.command.wallet.deposit.stripe:
+    description: Starts Stripe deposits
+    default: true
+  minefi.command.wallet.deposit.razorpay:
+    description: Starts Razorpay deposits
+    default: true
+  minefi.command.wallet.withdraw:
+    description: Withdraws eligible crypto deposits
+    default: true
+  minefi.command.wallet.info:
+    description: Views wallet and balance information
+    default: true
+  minefi.command.wallet.history:
+    description: Views payment history
+    default: true
+  minefi.command.wallet.verify:
+    description: Verifies a balance against the published Merkle root
+    default: true
+  minefi.command.wallet.send:
+    description: Sends crypto directly from the connected wallet
+    default: true
+  minefi.command.wallet.sign:
+    description: Requests an arbitrary personal signature from the connected wallet
+    default: true
+  minefi.item.wallet:
+    description: Receives and opens the MineFi wallet book
+    default: true
+  minefi.bypass.withdraw-cooldown:
+    description: Bypasses the crypto withdrawal cooldown
+    default: op

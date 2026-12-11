@@ -4,6 +4,7 @@ import com.minefi.MineFiPlugin
 import com.minefi.gui.BookGui
 import com.minefi.merkle.BalanceLeaf
 import com.minefi.merkle.MerkleTree
+import com.minefi.permissions.MineFiPermissions
 import com.minefi.provider.CryptoProvider
 import com.minefi.storage.TransactionRecord
 import org.bukkit.Material
@@ -27,10 +28,15 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
             return true
         }
 
+        if (!requirePermission(sender, MineFiPermissions.WALLET)) return true
+
         if (args.isEmpty()) {
             BookGui.openMainMenu(plugin, sender)
             return true
         }
+
+        val actionPermission = MineFiPermissions.forSubcommand(args[0])
+        if (actionPermission != null && !requirePermission(sender, actionPermission)) return true
 
         when (args[0].lowercase()) {
             "connect", "_connect" -> handleConnect(sender)
@@ -106,6 +112,7 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
             player.sendMessage("§cProvider '$providerName' not available.")
             return
         }
+        if (!requirePermission(player, MineFiPermissions.depositProvider(providerName))) return
 
         val currency = provider.currencies.firstOrNull() ?: return
 
@@ -216,7 +223,7 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
         val cooldownSeconds = plugin.config.getLong("vault.withdrawal-cooldown-seconds", 300)
         val lastWithdraw = withdrawCooldowns[player.uniqueId] ?: 0
         val elapsed = System.currentTimeMillis() / 1000 - lastWithdraw
-        if (elapsed < cooldownSeconds) {
+        if (!player.hasPermission(MineFiPermissions.WITHDRAW_COOLDOWN_BYPASS) && elapsed < cooldownSeconds) {
             player.sendMessage("§cWithdrawal on cooldown. Try again in §f${cooldownSeconds - elapsed}s")
             return
         }
@@ -399,10 +406,18 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
     }
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
+        if (!sender.hasPermission(MineFiPermissions.WALLET)) return emptyList()
         if (args.size == 1) {
             return listOf("connect", "disconnect", "info", "send", "approve", "withdraw", "history", "verify", "sign")
+                .filter { MineFiPermissions.forSubcommand(it)?.let(sender::hasPermission) != false }
                 .filter { it.startsWith(args[0].lowercase()) }
         }
         return emptyList()
+    }
+
+    private fun requirePermission(player: Player, permission: String): Boolean {
+        if (player.hasPermission(permission)) return true
+        player.sendMessage("§cYou do not have permission to use this wallet action.")
+        return false
     }
 }

@@ -127,7 +127,41 @@ All commands are subcommands of `/wallet`. Internal sub-commands (prefixed with 
 
 ## Permissions
 
-MineFi currently has no permission nodes — any player can use `/wallet`. If you want to lock it down, wrap it with a permissions plugin (LuckPerms, etc.) or block the command in your chat gate until a player reaches some threshold.
+MineFi uses Bukkit permission nodes, so the same nodes work with LuckPerms and any other permissions plugin that implements Bukkit permissions. Player permissions default to allowed to preserve the out-of-box experience; deny individual nodes to restrict them.
+
+| Node | Default | Controls |
+|---|---|---|
+| `minefi.player` | Everyone | All standard player permissions |
+| `minefi.admin` | Operators | All player permissions and bypasses |
+| `minefi.command.wallet` | Everyone | Base `/wallet` command and book menu |
+| `minefi.command.wallet.*` | Via `minefi.player` | Every wallet action below |
+| `minefi.command.wallet.connect` | Everyone | Connect wallet |
+| `minefi.command.wallet.disconnect` | Everyone | Disconnect wallet |
+| `minefi.command.wallet.deposit` | Everyone | Deposit menu and all deposit entry points |
+| `minefi.command.wallet.deposit.crypto` | Everyone | WalletConnect deposits |
+| `minefi.command.wallet.deposit.stripe` | Everyone | Stripe deposits |
+| `minefi.command.wallet.deposit.razorpay` | Everyone | Razorpay deposits |
+| `minefi.command.wallet.withdraw` | Everyone | Withdrawal menu and withdrawals |
+| `minefi.command.wallet.info` | Everyone | Balance and wallet information |
+| `minefi.command.wallet.history` | Everyone | Transaction history |
+| `minefi.command.wallet.verify` | Everyone | Merkle balance verification |
+| `minefi.command.wallet.send` | Everyone | Direct wallet-to-address transfers |
+| `minefi.command.wallet.sign` | Everyone | Arbitrary personal-sign requests |
+| `minefi.item.wallet` | Everyone | Receive and open the wallet book item |
+| `minefi.bypass.withdraw-cooldown` | Operators | Ignore the withdrawal cooldown |
+
+The Book GUI hides actions and payment providers the player cannot use. Its internal underscore commands enforce the same nodes, so typing those commands directly does not bypass permission checks. Tab completion is filtered too.
+
+LuckPerms examples:
+
+```text
+/lp group default permission set minefi.command.wallet.send false
+/lp group default permission set minefi.command.wallet.sign false
+/lp group donor permission set minefi.command.wallet.deposit.stripe true
+/lp group moderator permission set minefi.bypass.withdraw-cooldown true
+```
+
+Vault economy calls made by other plugins do not contain a `CommandSender`, so command permissions cannot safely identify or authorize the plugin that initiated an economy debit. These nodes govern MineFi's player commands and UI; use the calling plugin's own permissions for its shops, jobs, or `/pay` commands.
 
 ## Data files
 

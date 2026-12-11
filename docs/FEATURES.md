@@ -37,7 +37,7 @@ The contract is simple: players deposit once (crypto / Stripe / Razorpay), the b
 - History: last 50 transactions, paginated three per page
 - Verify: checks the player's off-chain balance against the last on-chain Merkle root
 
-All menus re-render dynamically based on which providers are enabled and whether the player has a wallet connected.
+All menus re-render dynamically based on which providers are enabled, whether the player has a wallet connected, and their Bukkit permissions. Provider-specific permission nodes can expose card, UPI, and crypto deposits to different groups.
 
 ## WalletConnect v2
 

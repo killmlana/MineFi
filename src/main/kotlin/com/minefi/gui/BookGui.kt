@@ -1,6 +1,7 @@
 package com.minefi.gui
 
 import com.minefi.MineFiPlugin
+import com.minefi.permissions.MineFiPermissions
 import com.minefi.provider.CryptoProvider
 import net.md_5.bungee.api.ChatColor
 import net.md_5.bungee.api.chat.ClickEvent
@@ -24,16 +25,28 @@ object BookGui {
 
         val crypto = plugin.providers["crypto"]
         if (crypto != null && crypto.isConnected(player)) {
-            addButton(page, "  Disconnect Wallet\n\n", "/wallet disconnect", "Unlink your crypto wallet")
-        } else {
+            if (player.hasPermission(MineFiPermissions.WALLET_DISCONNECT)) {
+                addButton(page, "  Disconnect Wallet\n\n", "/wallet disconnect", "Unlink your crypto wallet")
+            }
+        } else if (player.hasPermission(MineFiPermissions.WALLET_CONNECT)) {
             addButton(page, "  Connect Wallet\n\n", "/wallet _connect", "Link your crypto wallet")
         }
 
-        addButton(page, "  Add Funds\n\n", "/wallet _deposit_menu", "Deposit via card or crypto")
-        addButton(page, "  Withdraw\n\n", "/wallet _withdraw_menu", "Withdraw to your wallet")
-        addButton(page, "  Balance & Info\n\n", "/wallet _info", "View your balances")
-        addButton(page, "  History\n\n", "/wallet _history", "View past transactions")
-        addButton(page, "  Verify Balance\n", "/wallet _verify", "Check balance against chain")
+        if (player.hasPermission(MineFiPermissions.WALLET_DEPOSIT) && hasPermittedDepositProvider(plugin, player)) {
+            addButton(page, "  Add Funds\n\n", "/wallet _deposit_menu", "Deposit via card or crypto")
+        }
+        if (player.hasPermission(MineFiPermissions.WALLET_WITHDRAW)) {
+            addButton(page, "  Withdraw\n\n", "/wallet _withdraw_menu", "Withdraw to your wallet")
+        }
+        if (player.hasPermission(MineFiPermissions.WALLET_INFO)) {
+            addButton(page, "  Balance & Info\n\n", "/wallet _info", "View your balances")
+        }
+        if (player.hasPermission(MineFiPermissions.WALLET_HISTORY)) {
+            addButton(page, "  History\n\n", "/wallet _history", "View past transactions")
+        }
+        if (player.hasPermission(MineFiPermissions.WALLET_VERIFY)) {
+            addButton(page, "  Verify Balance\n", "/wallet _verify", "Check balance against chain")
+        }
 
         pages.add(page)
         openBook(player, "MineFi Wallet", pages)
@@ -43,7 +56,7 @@ object BookGui {
         val pages = mutableListOf<TextComponent>()
 
         val stripe = plugin.providers["stripe"]
-        if (stripe != null) {
+        if (stripe != null && player.hasPermission(MineFiPermissions.depositProvider("stripe"))) {
             val cardPage = TextComponent("")
             addTitle(cardPage, "Add Funds\n\n")
             addSubtitle(cardPage, "Pay with Card\n\n\n")
@@ -57,7 +70,7 @@ object BookGui {
         }
 
         val crypto = plugin.providers["crypto"]
-        if (crypto != null) {
+        if (crypto != null && player.hasPermission(MineFiPermissions.depositProvider("crypto"))) {
             val cryptoPage = TextComponent("")
             addTitle(cryptoPage, "Add Funds\n\n")
             addSubtitle(cryptoPage, "Pay with Crypto\n\n\n")
@@ -77,7 +90,7 @@ object BookGui {
         }
 
         val razorpay = plugin.providers["razorpay"]
-        if (razorpay != null) {
+        if (razorpay != null && player.hasPermission(MineFiPermissions.depositProvider("razorpay"))) {
             val rpPage = TextComponent("")
             addTitle(rpPage, "Add Funds\n\n")
             addSubtitle(rpPage, "Pay with UPI / Card\n\n\n")
@@ -253,6 +266,11 @@ object BookGui {
         tc.hoverEvent = HoverEvent(HoverEvent.Action.SHOW_TEXT, Text(hover))
         page.addExtra(tc)
     }
+
+    private fun hasPermittedDepositProvider(plugin: MineFiPlugin, player: Player): Boolean =
+        plugin.providers.keys.any { provider ->
+            player.hasPermission(MineFiPermissions.depositProvider(provider))
+        }
 
     private fun addLabel(page: TextComponent, text: String) {
         val tc = TextComponent(text)
