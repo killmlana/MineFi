@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build draft release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Verify release metadata
+        shell: bash
+        run: |
+          project_version=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
+          test "v${project_version}" = "${GITHUB_REF_NAME}"
+          test -f "docs/releases/${GITHUB_REF_NAME}.md"
+      - name: Build and test
+        run: ./gradlew --no-daemon clean test shadowJar
+      - name: Create checksum
+        shell: bash
+        run: |
+          cd build/libs
+          sha256sum MineFi-*.jar > "MineFi-${GITHUB_REF_NAME#v}.jar.sha256"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            build/libs/MineFi-*.jar \
+            build/libs/MineFi-*.jar.sha256 \
+            --draft \
+            --verify-tag \
+            --title "MineFi ${GITHUB_REF_NAME}" \
+            --notes-file "docs/releases/${GITHUB_REF_NAME}.md"
