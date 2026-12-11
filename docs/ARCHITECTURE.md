@@ -6,7 +6,7 @@ A tour of how MineFi is put together, aimed at anyone modifying the plugin or de
 
 **`MineFiPlugin`** is the entry point. It reads the config, enables each provider whose `enabled` flag is true, registers the Vault economy, and schedules the periodic Merkle root publisher.
 
-**`Database`** is a single SQLite file under `plugins/MineFi/minefi.db`. It holds six tables:
+**`Database`** is a single SQLite file under `plugins/MineFi/minefi.db`. It holds seven tables:
 
 - `players` — UUID to wallet address
 - `sessions` — persistent WalletConnect sessions (symmetric key, topic, expiry)
@@ -14,10 +14,11 @@ A tour of how MineFi is put together, aimed at anyone modifying the plugin or de
 - `deposits` — a FIFO ledger where every deposit is tagged with its origin (provider + chain) and how much of it is still unspent
 - `transactions` — an audit log for the history book
 - `pending_payments` — Stripe/Razorpay sessions that are still waiting on the upstream to confirm
+- `processed_payments` — provider transaction references already credited, used as an idempotency guard
 
-Balance writes go through `tryDeduct`, `adjustApprovedBalance`, and `fifoSpend`. They're all `@Synchronized` and transactional, which keeps two concurrent shop purchases from double-spending the same balance.
+Provider credits go through `creditDepositIfNew`; spending goes through `trySpend` or `trySpendCrypto`. Each operation updates the balance and source ledger in one synchronized database transaction, which prevents duplicate payment credits and keeps concurrent purchases from double-spending.
 
-**`MineFiEconomy`** is the Vault bridge. `withdrawPlayer` calls `tryDeduct` + `fifoSpend`. `depositPlayer` calls `adjustApprovedBalance`. `getBalance` reads the USD balance. Shop plugins never know MineFi exists — they just see a number they can spend against.
+**`MineFiEconomy`** is the Vault bridge. `withdrawPlayer` atomically spends from the FIFO ledger. `depositPlayer` creates an internal, non-withdrawable ledger entry. `getBalance` reads the USD balance. Shop plugins never know MineFi exists — they just see a number they can spend against.
 
 **`PaymentProvider`** is the interface every payment method implements. Three implementations ship in the repo (`CryptoProvider`, `StripeProvider`, `RazorpayProvider`). Adding a new one is covered in [PROVIDERS.md](PROVIDERS.md).
 
@@ -55,21 +56,21 @@ If the server restarts between session creation and completion, `restorePendingS
 
 ### Vault spend
 
-A player buys a diamond sword in ShopGUI+. ShopGUI+ calls `Economy.withdrawPlayer(uuid, 10.00)` through Vault. That hits `MineFiEconomy.withdrawPlayer`, which calls `Database.tryDeduct` (atomic, synchronized) and then `Database.fifoSpend` to burn down the oldest unspent deposit.
+A player buys a diamond sword in ShopGUI+. ShopGUI+ calls `Economy.withdrawPlayer(uuid, 10.00)` through Vault. That hits `MineFiEconomy.withdrawPlayer`, which calls `Database.trySpend` to update the spendable balance and burn down the oldest unspent deposits in one transaction.
 
 There are no network calls and no provider involvement. Vault spends are pure ledger operations.
 
 ### Withdrawal via crypto
 
-Player hits "Withdraw $50" in the book. `WalletCommand.handleWithdraw` runs: it converts USD to ETH via `PriceService`, optimistically deducts the USD balance via `tryDeduct`, and then calls `CryptoProvider.startWithdraw`.
+Player hits "Withdraw $50" in the book. `WalletCommand.handleWithdraw` runs: it converts USD to ETH via `PriceService`, atomically reserves FIFO deposits from the configured chain and connected wallet, and then calls `CryptoProvider.startWithdraw`.
 
 `startWithdraw` fetches the player's current nonce from the contract, builds an EIP-712 `Withdraw` struct, and sends it through the WalletConnect session as a typed-data signing request. The player signs in their wallet. The signature comes back to the server, which then calls `vaultWithdraw` on-chain using the server hot wallet. The contract verifies the signature against the player's address, deducts gas from the withdrawal amount, reimburses the server, and pays the rest to the player.
 
-If anything fails after the optimistic `tryDeduct` — signature rejected, contract revert, RPC timeout — `handleWithdraw` calls `adjustApprovedBalance` to restore the balance.
+If anything fails — signature rejected, contract revert, RPC timeout — `handleWithdraw` restores the exact source allocations and spendable balance in one transaction.
 
 ### Merkle root publishing
 
-Every `vault.merkle-root-interval-minutes` (default 60), `MineFiPlugin.publishMerkleRoot` reads every non-zero balance from `db.getAllBalances`, looks up each player's wallet address, converts the USD balance to wei-equivalent, builds a `MerkleTree`, and calls `chainService.vaultUpdateRoot` to publish the root to the contract.
+Every `vault.merkle-root-interval-minutes` (default 60), `MineFiPlugin.publishMerkleRoot` groups remaining crypto-origin deposits by wallet, converts those USD liabilities to wei at the publication price, builds a `MerkleTree`, and calls `chainService.vaultUpdateRoot` to publish the root to the contract. Fiat and internal Vault credits are excluded.
 
 The tree is kept in memory as `plugin.currentMerkleTree` so `/wallet verify` can generate a proof for the calling player without rebuilding.
 

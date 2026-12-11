@@ -86,9 +86,10 @@ Everything that can outlive a restart does:
 - The server hot wallet only pays gas and relays withdrawals — it's not a custody wallet.
 - EIP-712 signatures mean the server cannot withdraw without the player's wallet.
 - Nonces (per-player, tracked in-contract) prevent signature replay.
-- The Merkle root anchors the off-chain ledger, giving players a trustless escape hatch.
+- The Merkle root anchors crypto-origin liabilities only, in wei, giving players a trustless escape hatch without mixing fiat balances into the contract proof.
+- Provider transaction references are credited idempotently, so polling retries cannot duplicate a deposit.
 - A per-player withdrawal cooldown (configurable, default 5 minutes) rate-limits withdrawals.
-- `tryDeduct` is atomic and synchronized, which prevents double-spend across concurrent shop purchases.
+- `trySpend` updates the balance and FIFO ledger atomically, which prevents double-spend across concurrent shop purchases.
 
 ## Developer ergonomics
 

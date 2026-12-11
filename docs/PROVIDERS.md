@@ -141,7 +141,7 @@ Before shipping a provider, verify:
 - A server restart mid-payment still credits the balance when the upstream eventually confirms
 - `shutdown()` completes dangling futures so commands don't hang
 - A disabled provider (`enabled: false`) is not registered and not shown in the Book GUI
-- The withdraw path (if supported) restores the balance on failure — see how `WalletCommand.handleWithdraw` calls `adjustApprovedBalance` on the error path
+- The withdraw path (if supported) restores the exact reserved source allocations on failure — see `WalletCommand.handleWithdraw` and `Database.refundSpend`
 
 ## Reference implementations
 
