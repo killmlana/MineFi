@@ -216,13 +216,14 @@ MineFi/
 | [Providers](docs/PROVIDERS.md) | Writing a new payment provider |
 | [Contract](docs/CONTRACT.md) | `MineFiVault.sol` reference |
 | [USDC](docs/USDC.md) | ERC-20 vault design and implementation status |
+| [On-chain settlement](docs/ONCHAIN_SETTLEMENT.md) | Non-blocking verified transfers and Vault compatibility |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit |
 
 ## Known Issues
 
 | Issue | Details |
 |---|---|
-| Per-transaction signing blocks main thread | I would've preferred every in game transaction to be signed but Vault API blocks the main thread when waiting for balance to be approved since Vault works primarily synchronously, would be happy to know about the solution. |
+| Per-transaction signing and Vault | Vault cannot wait for wallet approval. Strict transfers need MineFi's planned asynchronous settlement API; see [the design](docs/ONCHAIN_SETTLEMENT.md). |
 | No live provider testing | Stripe live keys need a verified business; Razorpay needs a registered Indian business with KYC. Current testing is limited to Stripe test mode, Razorpay test mode, and local Hardhat. Looking for testers with live merchant accounts. |
 | Merkle gas on mainnet | Hourly publishing is prohibitive on Ethereum mainnet. Tested on Hardhat; Base / Arbitrum deployment planned but uncosted in real-world volume. |
 | Single hot wallet | The contract trusts one relayer address. No multi-sig or role rotation. If the key leaks, players must use emergency withdrawal. |
