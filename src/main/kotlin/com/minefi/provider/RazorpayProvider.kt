@@ -42,6 +42,7 @@ class RazorpayProvider : PaymentProvider {
         val amount: Double,
         val currency: String,
         val future: CompletableFuture<DepositResult>,
+        val restored: Boolean = false,
     )
 
     override fun initialize(plugin: MineFiPlugin, config: ConfigurationSection) {
@@ -49,6 +50,10 @@ class RazorpayProvider : PaymentProvider {
         keyId = config.getString("key-id") ?: ""
         keySecret = config.getString("key-secret") ?: ""
         currency = config.getString("currency") ?: "inr"
+        require(currency.equals("inr", ignoreCase = true)) {
+            "Razorpay currency must be INR until exchange-rate conversion is configured"
+        }
+        currency = currency.lowercase()
         pollIntervalSeconds = config.getLong("poll-interval-seconds", 10)
         successUrl = config.getString("success-url") ?: "https://minefi.saikia.me/success"
 
@@ -81,7 +86,15 @@ class RazorpayProvider : PaymentProvider {
 
     override fun startDeposit(player: Player, amount: Double, currency: String): CompletableFuture<DepositResult> {
         val future = CompletableFuture<DepositResult>()
-        val amountPaise = (amount * 100).toLong()
+        val amountPaise = try {
+            java.math.BigDecimal.valueOf(amount)
+                .movePointRight(2)
+                .setScale(0, java.math.RoundingMode.HALF_UP)
+                .longValueExact()
+        } catch (_: ArithmeticException) {
+            future.complete(DepositResult(false, "", amount, currency, "Invalid payment amount"))
+            return future
+        }
 
         if (amountPaise < 100) {
             future.complete(DepositResult(false, "", amount, currency, "Minimum amount is 1 ${this.currency.uppercase()}"))
@@ -175,6 +188,7 @@ class RazorpayProvider : PaymentProvider {
                 amount = payment.amount.toDouble(),
                 currency = payment.currency,
                 future = CompletableFuture(),
+                restored = true,
             )
         }
         if (saved.isNotEmpty()) {
@@ -211,18 +225,21 @@ class RazorpayProvider : PaymentProvider {
                             }
                         }
 
-                        if (!order.future.isDone) {
+                        val handled = if (!order.restored && !order.future.isDone) {
                             order.future.complete(DepositResult(
                                 success = true,
                                 txRef = paymentId,
                                 amount = order.amount,
                                 currency = order.currency,
                             ))
+                            plugin.db.isPaymentProcessed("razorpay", paymentId)
                         } else {
                             creditRestoredPayment(order, paymentId)
                         }
-                        plugin.db.deletePendingPayment(linkId)
-                        toRemove.add(linkId)
+                        if (handled) {
+                            plugin.db.deletePendingPayment(linkId)
+                            toRemove.add(linkId)
+                        }
                     }
                     "expired", "cancelled" -> {
                         if (!order.future.isDone) {
@@ -239,10 +256,19 @@ class RazorpayProvider : PaymentProvider {
         toRemove.forEach { pendingOrders.remove(it) }
     }
 
-    private fun creditRestoredPayment(order: PendingOrder, txRef: String) {
-        val amount = java.math.BigDecimal.valueOf(order.amount)
-        plugin.db.adjustApprovedBalance(order.playerUuid, amount)
-        plugin.db.saveDeposit(order.playerUuid, "razorpay", order.currency, amount, txRef)
+    private fun creditRestoredPayment(order: PendingOrder, txRef: String): Boolean {
+        val amount = plugin.priceService.inrToUsd(java.math.BigDecimal.valueOf(order.amount))
+        if (amount <= java.math.BigDecimal.ZERO) {
+            plugin.logger.warning("Could not convert restored Razorpay payment $txRef to USD; will retry")
+            return false
+        }
+        val newBalance = plugin.db.creditDepositIfNew(
+            order.playerUuid,
+            "razorpay",
+            order.currency,
+            amount,
+            txRef,
+        ) ?: return true
         plugin.db.saveTransaction(com.minefi.storage.TransactionRecord(
             txHash = txRef,
             playerUuid = order.playerUuid,
@@ -256,9 +282,10 @@ class RazorpayProvider : PaymentProvider {
         ))
         plugin.server.scheduler.runTask(plugin) { ->
             val p = plugin.server.getPlayer(order.playerUuid)
-            p?.sendMessage("§a§lPayment received! §f${order.amount} ${currency.uppercase()} added to your balance.")
+            p?.sendMessage("§a§lPayment received! §f${order.amount} ${currency.uppercase()} added. Balance: \$${newBalance.toPlainString()}")
         }
         plugin.logger.info("Credited restored Razorpay payment: ${order.playerUuid} +${order.amount}")
+        return true
     }
 
     private fun sendClickableLink(player: Player, url: String) {

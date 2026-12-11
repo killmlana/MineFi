@@ -42,12 +42,17 @@ class StripeProvider : PaymentProvider {
         val amount: Double,
         val currency: String,
         val future: CompletableFuture<DepositResult>,
+        val restored: Boolean = false,
     )
 
     override fun initialize(plugin: MineFiPlugin, config: ConfigurationSection) {
         this.plugin = plugin
         secretKey = config.getString("secret-key") ?: ""
         currency = config.getString("currency") ?: "usd"
+        require(currency.equals("usd", ignoreCase = true)) {
+            "Stripe currency must be USD until exchange-rate conversion is configured"
+        }
+        currency = currency.lowercase()
         pollIntervalSeconds = config.getLong("poll-interval-seconds", 30)
         successUrl = config.getString("success-url") ?: "https://minefi.saikia.me/success"
         cancelUrl = config.getString("cancel-url") ?: "https://minefi.saikia.me/failure"
@@ -79,7 +84,15 @@ class StripeProvider : PaymentProvider {
 
     override fun startDeposit(player: Player, amount: Double, currency: String): CompletableFuture<DepositResult> {
         val future = CompletableFuture<DepositResult>()
-        val amountCents = (amount * 100).toLong()
+        val amountCents = try {
+            java.math.BigDecimal.valueOf(amount)
+                .movePointRight(2)
+                .setScale(0, java.math.RoundingMode.HALF_UP)
+                .longValueExact()
+        } catch (_: ArithmeticException) {
+            future.complete(DepositResult(false, "", amount, currency, "Invalid payment amount"))
+            return future
+        }
 
         plugin.server.scheduler.runTaskAsynchronously(plugin) { ->
             try {
@@ -184,6 +197,7 @@ class StripeProvider : PaymentProvider {
                 amount = payment.amount.toDouble(),
                 currency = payment.currency,
                 future = CompletableFuture(),
+                restored = true,
             )
         }
         if (saved.isNotEmpty()) {
@@ -217,18 +231,21 @@ class StripeProvider : PaymentProvider {
                             }
                         }
                     }
-                    if (!checkout.future.isDone) {
+                    val handled = if (!checkout.restored && !checkout.future.isDone) {
                         checkout.future.complete(DepositResult(
                             success = true,
                             txRef = paymentIntent,
                             amount = checkout.amount,
                             currency = checkout.currency,
                         ))
+                        plugin.db.isPaymentProcessed("stripe", paymentIntent)
                     } else {
                         creditRestoredPayment(checkout, paymentIntent)
                     }
-                    plugin.db.deletePendingPayment(sessionId)
-                    toRemove.add(sessionId)
+                    if (handled) {
+                        plugin.db.deletePendingPayment(sessionId)
+                        toRemove.add(sessionId)
+                    }
                 } else if (status == "expired" || status == "canceled") {
                     if (!checkout.future.isDone) {
                         checkout.future.complete(DepositResult(false, "", checkout.amount, checkout.currency, "Payment $status"))
@@ -243,10 +260,15 @@ class StripeProvider : PaymentProvider {
         toRemove.forEach { pendingSessions.remove(it) }
     }
 
-    private fun creditRestoredPayment(checkout: PendingCheckout, txRef: String) {
+    private fun creditRestoredPayment(checkout: PendingCheckout, txRef: String): Boolean {
         val amount = java.math.BigDecimal.valueOf(checkout.amount)
-        plugin.db.adjustApprovedBalance(checkout.playerUuid, amount)
-        plugin.db.saveDeposit(checkout.playerUuid, "stripe", checkout.currency, amount, txRef)
+        val newBalance = plugin.db.creditDepositIfNew(
+            checkout.playerUuid,
+            "stripe",
+            checkout.currency,
+            amount,
+            txRef,
+        ) ?: return true
         plugin.db.saveTransaction(com.minefi.storage.TransactionRecord(
             txHash = txRef,
             playerUuid = checkout.playerUuid,
@@ -260,8 +282,9 @@ class StripeProvider : PaymentProvider {
         ))
         plugin.server.scheduler.runTask(plugin) { ->
             val p = plugin.server.getPlayer(checkout.playerUuid)
-            p?.sendMessage("§a§lPayment received! §f\$${checkout.amount} added to your balance.")
+            p?.sendMessage("§a§lPayment received! §f\$${checkout.amount} added. Balance: \$${newBalance.toPlainString()}")
         }
         plugin.logger.info("Credited restored Stripe payment: ${checkout.playerUuid} +\$${checkout.amount}")
+        return true
     }
 }

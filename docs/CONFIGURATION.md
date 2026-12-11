@@ -65,7 +65,7 @@ vault:
 |---|---|---|
 | `enabled` | `false` | Master switch |
 | `secret-key` | `""` | `sk_live_...` or `sk_test_...` |
-| `currency` | `usd` | Three-letter ISO code; Stripe uses lowercase |
+| `currency` | `usd` | Must be `usd`; other currencies are rejected until an FX conversion source is configured |
 | `poll-interval-seconds` | `10` | How often MineFi polls Stripe for session completion. Drop to 5 for snappier UX, raise to 30 to cut API calls. |
 | `amounts` | `[5, 10, 25, 50]` | Preset buttons in the Book GUI deposit menu. In the configured currency. |
 | `success-url` | `https://minefi.saikia.me/success` | Where Stripe redirects the player after payment. Host your own — see [REDIRECT_PAGES.md](REDIRECT_PAGES.md). |
@@ -78,7 +78,7 @@ vault:
 | `enabled` | `false` | Master switch |
 | `key-id` | `""` | `rzp_live_...` or `rzp_test_...` |
 | `key-secret` | `""` | Razorpay secret. Never commit. |
-| `currency` | `inr` | Razorpay is India-focused; `inr` is typical |
+| `currency` | `inr` | Must be `inr`; other currencies are rejected until an FX conversion source is configured |
 | `poll-interval-seconds` | `10` | Matches Stripe semantics |
 | `amounts` | `[100, 500, 1000, 5000]` | Preset amounts in paise-free units (e.g. 100 = ₹100) |
 | `success-url` | `https://minefi.saikia.me/success` | Where Razorpay redirects after payment — see [REDIRECT_PAGES.md](REDIRECT_PAGES.md). |
