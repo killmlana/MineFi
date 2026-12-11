@@ -26,7 +26,7 @@ jobs:
           test "v${project_version}" = "${GITHUB_REF_NAME}"
           test -f "docs/releases/${GITHUB_REF_NAME}.md"
       - name: Build and test
-        run: ./gradlew --no-daemon clean test shadowJar
+        run: .github/scripts/gradle-build.sh
       - name: Create checksum
         shell: bash
         run: |
