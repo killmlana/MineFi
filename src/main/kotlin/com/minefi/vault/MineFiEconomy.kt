@@ -6,6 +6,7 @@ import net.milkbowl.vault.economy.EconomyResponse
 import net.milkbowl.vault.economy.EconomyResponse.ResponseType
 import org.bukkit.OfflinePlayer
 import java.math.BigDecimal
+import java.util.UUID
 
 class MineFiEconomy(private val plugin: MineFiPlugin) : Economy {
 
@@ -30,24 +31,35 @@ class MineFiEconomy(private val plugin: MineFiPlugin) : Economy {
     override fun getBalance(player: OfflinePlayer, world: String): Double = getBalance(player)
 
     override fun withdrawPlayer(player: OfflinePlayer, amount: Double): EconomyResponse {
-        if (amount < 0) return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Negative amount")
+        if (!amount.isFinite() || amount < 0) {
+            return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Invalid amount")
+        }
+        if (amount == 0.0) return EconomyResponse(0.0, getBalance(player), ResponseType.SUCCESS, null)
 
         val deductAmount = BigDecimal.valueOf(amount)
-        val newBalance = plugin.db.tryDeduct(player.uniqueId, deductAmount)
-            ?: return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Insufficient approved balance")
+        val spend = plugin.db.trySpend(player.uniqueId, deductAmount)
+            ?: return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Insufficient ledger balance")
 
-        plugin.db.fifoSpend(player.uniqueId, deductAmount)
-        return EconomyResponse(amount, newBalance.toDouble(), ResponseType.SUCCESS, null)
+        return EconomyResponse(amount, spend.newBalance.toDouble(), ResponseType.SUCCESS, null)
     }
 
     override fun withdrawPlayer(player: OfflinePlayer, worldName: String, amount: Double): EconomyResponse =
         withdrawPlayer(player, amount)
 
     override fun depositPlayer(player: OfflinePlayer, amount: Double): EconomyResponse {
-        if (amount < 0) return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Negative amount")
+        if (!amount.isFinite() || amount < 0) {
+            return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Invalid amount")
+        }
+        if (amount == 0.0) return EconomyResponse(0.0, getBalance(player), ResponseType.SUCCESS, null)
 
         val deposit = BigDecimal.valueOf(amount)
-        val newBalance = plugin.db.adjustApprovedBalance(player.uniqueId, deposit)
+        val newBalance = plugin.db.creditDepositIfNew(
+            player.uniqueId,
+            "vault",
+            "vault_internal",
+            deposit,
+            "vault:${UUID.randomUUID()}",
+        ) ?: return EconomyResponse(0.0, getBalance(player), ResponseType.FAILURE, "Duplicate ledger entry")
         return EconomyResponse(amount, newBalance.toDouble(), ResponseType.SUCCESS, null)
     }
 

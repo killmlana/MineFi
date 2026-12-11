@@ -96,6 +96,11 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
             return
         }
 
+        if (!amount.isFinite() || amount <= 0.0) {
+            player.sendMessage("§cDeposit amount must be positive.")
+            return
+        }
+
         val provider = plugin.providers[providerName]
         if (provider == null) {
             player.sendMessage("§cProvider '$providerName' not available.")
@@ -106,61 +111,77 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
 
         val future = provider.startDeposit(player, amount, currency)
         future.thenAccept { result ->
-            plugin.server.scheduler.runTask(plugin) { ->
-                if (result.success) {
-                    val usdAmount = when (providerName) {
-                        "stripe" -> BigDecimal.valueOf(result.amount)
-                        "razorpay" -> plugin.priceService.inrToUsd(BigDecimal.valueOf(result.amount))
-                        else -> plugin.priceService.ethToUsd(BigDecimal.valueOf(result.amount))
-                    }
-
-                    if (usdAmount <= BigDecimal.ZERO && providerName != "stripe") {
-                        player.sendMessage("§cFailed to fetch exchange rate. Deposit not credited.")
-                        return@runTask
-                    }
-
-                    val walletAddr = if (providerName == "crypto") {
-                        (plugin.providers["crypto"] as? com.minefi.provider.CryptoProvider)
-                            ?.sessionManager?.activeSessions?.get(player.uniqueId)?.walletAddress
-                    } else null
-
-                    plugin.db.adjustApprovedBalance(player.uniqueId, usdAmount)
-                    plugin.db.saveDeposit(player.uniqueId, providerName, currency, usdAmount, result.txRef, walletAddr)
-
-                    plugin.db.saveTransaction(TransactionRecord(
-                        txHash = result.txRef,
-                        playerUuid = player.uniqueId,
-                        fromAddress = "deposit",
-                        toAddress = providerName,
-                        amount = when (providerName) {
-                            "stripe" -> "\$${result.amount}"
-                            "razorpay" -> "\u20B9${result.amount} (\$${usdAmount.toPlainString()})"
-                            else -> "${result.amount} ETH (\$${usdAmount.toPlainString()})"
-                        },
-                        blockNumber = 0,
-                        gasUsed = 0,
-                        status = true,
-                        timestamp = System.currentTimeMillis() / 1000,
-                    ))
-
-                    val newBalance = plugin.db.getApprovedBalance(player.uniqueId)
-                    player.sendMessage("§a§l━━━ Funds Added ━━━")
-                    when (providerName) {
-                        "stripe" -> player.sendMessage("§7Deposited: §6\$${result.amount}")
-                        "razorpay" -> {
-                            player.sendMessage("§7Deposited: §6\u20B9${result.amount}")
-                            player.sendMessage("§7Converted: §6\$${usdAmount.toPlainString()}")
-                        }
-                        else -> {
-                            player.sendMessage("§7Deposited: §6${result.amount} ETH")
-                            player.sendMessage("§7Converted: §6\$${usdAmount.toPlainString()}")
-                        }
-                    }
-                    player.sendMessage("§7Spendable: §6\$${newBalance.toPlainString()}")
-                    player.sendMessage("§a§l━━━━━━━━━━━━━━━━━━━")
-                } else {
+            if (!result.success) {
+                plugin.server.scheduler.runTask(plugin) { ->
                     player.sendMessage("§cDeposit failed: ${result.message ?: "unknown error"}")
                 }
+                return@thenAccept
+            }
+
+            val usdAmount = when (providerName) {
+                "stripe" -> BigDecimal.valueOf(result.amount)
+                "razorpay" -> plugin.priceService.inrToUsd(BigDecimal.valueOf(result.amount))
+                else -> plugin.priceService.ethToUsd(BigDecimal.valueOf(result.amount))
+            }
+
+            if (usdAmount <= BigDecimal.ZERO) {
+                plugin.server.scheduler.runTask(plugin) { ->
+                    player.sendMessage("§cFailed to fetch exchange rate. Deposit not credited yet; it will be retried.")
+                }
+                return@thenAccept
+            }
+
+            val walletAddr = if (providerName == "crypto") {
+                (plugin.providers["crypto"] as? com.minefi.provider.CryptoProvider)
+                    ?.sessionManager?.activeSessions?.get(player.uniqueId)?.walletAddress
+            } else null
+
+            val newBalance = plugin.db.creditDepositIfNew(
+                player.uniqueId,
+                providerName,
+                currency,
+                usdAmount,
+                result.txRef,
+                walletAddr,
+            )
+            if (newBalance == null) {
+                plugin.server.scheduler.runTask(plugin) { ->
+                    player.sendMessage("§eThis payment was already credited.")
+                }
+                return@thenAccept
+            }
+
+            plugin.db.saveTransaction(TransactionRecord(
+                txHash = result.txRef,
+                playerUuid = player.uniqueId,
+                fromAddress = "deposit",
+                toAddress = providerName,
+                amount = when (providerName) {
+                    "stripe" -> "\$${result.amount}"
+                    "razorpay" -> "\u20B9${result.amount} (\$${usdAmount.toPlainString()})"
+                    else -> "${result.amount} ETH (\$${usdAmount.toPlainString()})"
+                },
+                blockNumber = 0,
+                gasUsed = 0,
+                status = true,
+                timestamp = System.currentTimeMillis() / 1000,
+            ))
+
+            plugin.server.scheduler.runTask(plugin) { ->
+                player.sendMessage("§a§l━━━ Funds Added ━━━")
+                when (providerName) {
+                    "stripe" -> player.sendMessage("§7Deposited: §6\$${result.amount}")
+                    "razorpay" -> {
+                        player.sendMessage("§7Deposited: §6\u20B9${result.amount}")
+                        player.sendMessage("§7Converted: §6\$${usdAmount.toPlainString()}")
+                    }
+                    else -> {
+                        player.sendMessage("§7Deposited: §6${result.amount} ETH")
+                        player.sendMessage("§7Converted: §6\$${usdAmount.toPlainString()}")
+                    }
+                }
+                player.sendMessage("§7Spendable: §6\$${newBalance.toPlainString()}")
+                player.sendMessage("§a§l━━━━━━━━━━━━━━━━━━━")
             }
         }
     }
@@ -186,8 +207,9 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
             return
         }
 
-        if (chain.startsWith("stripe")) {
-            player.sendMessage("§cStripe deposits cannot be withdrawn.")
+        val configuredChain = "eip155:${plugin.config.getInt("providers.crypto.chain.chain-id", 1)}"
+        if (chain != configuredChain) {
+            player.sendMessage("§cOnly crypto deposits on $configuredChain can be withdrawn.")
             return
         }
 
@@ -204,17 +226,26 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
             player.sendMessage("§cCrypto wallet not connected.")
             return
         }
+        val walletAddress = crypto.sessionManager.activeSessions[player.uniqueId]?.walletAddress
+        if (walletAddress == null) {
+            player.sendMessage("§cCrypto wallet session is unavailable.")
+            return
+        }
 
         val usdAmount = BigDecimal.valueOf(amount)
+        if (usdAmount <= BigDecimal.ZERO) {
+            player.sendMessage("§cWithdrawal amount must be positive.")
+            return
+        }
         val ethAmount = plugin.priceService.usdToEth(usdAmount)
         if (ethAmount <= BigDecimal.ZERO) {
             player.sendMessage("§cFailed to fetch ETH price.")
             return
         }
 
-        val deducted = plugin.db.tryDeduct(player.uniqueId, usdAmount)
-        if (deducted == null) {
-            player.sendMessage("§cInsufficient balance.")
+        val spend = plugin.db.trySpendCrypto(player.uniqueId, usdAmount, chain, walletAddress)
+        if (spend == null) {
+            player.sendMessage("§cInsufficient withdrawable crypto balance on $chain.")
             return
         }
 
@@ -224,7 +255,6 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
         future.thenAccept { result ->
             plugin.server.scheduler.runTask(plugin) { ->
                 if (result.success) {
-                    plugin.db.fifoSpend(player.uniqueId, usdAmount)
                     withdrawCooldowns[player.uniqueId] = System.currentTimeMillis() / 1000
 
                     plugin.db.saveTransaction(TransactionRecord(
@@ -246,7 +276,7 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
                     player.sendMessage("§7TX: §f${result.txRef.take(18)}...")
                     player.sendMessage("§a§l━━━━━━━━━━━━━━━━━━━━━━━━━")
                 } else {
-                    plugin.db.adjustApprovedBalance(player.uniqueId, usdAmount)
+                    plugin.db.refundSpend(player.uniqueId, spend)
                     player.sendMessage("§cWithdrawal failed: ${result.message}")
                     player.sendMessage("§aBalance restored.")
                 }
@@ -341,8 +371,11 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
         }
 
         val session = crypto.sessionManager.activeSessions[player.uniqueId] ?: return
-        val balance = plugin.db.getApprovedBalance(player.uniqueId)
-        val weiBalance = Convert.toWei(balance, Convert.Unit.ETHER).toBigInteger()
+        val weiBalance = plugin.currentMerkleBalances[session.walletAddress.lowercase()]
+        if (weiBalance == null) {
+            player.sendMessage("§cYour address is not in the last published crypto-liability root.")
+            return
+        }
         val leaf = BalanceLeaf(session.walletAddress, weiBalance)
         val proof = tree.getProof(session.walletAddress)
 
@@ -352,9 +385,10 @@ class WalletCommand(private val plugin: MineFiPlugin) : CommandExecutor, TabComp
         }
 
         val valid = MerkleTree.verify(proof, tree.root, MerkleTree.hashLeaf(leaf))
+        val ethBalance = Convert.fromWei(BigDecimal(weiBalance), Convert.Unit.ETHER)
 
         player.sendMessage("§6§l━━━ Balance Verification ━━━")
-        player.sendMessage("§7Balance: §6${balance.toPlainString()} ETH")
+        player.sendMessage("§7Crypto liability: §6${ethBalance.stripTrailingZeros().toPlainString()} ETH")
         player.sendMessage("§7Root: §f${tree.rootHex().take(16)}...")
         if (valid) {
             player.sendMessage("§a§lVerified — matches on-chain root")

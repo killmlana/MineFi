@@ -121,7 +121,7 @@ object BookGui {
                     addTitle(currentPage, "Withdraw (cont.)\n\n\n")
                     itemsOnPage = 0
                 }
-                if (chain.startsWith("stripe") || chain.startsWith("razorpay")) {
+                if (!chain.startsWith("eip155:")) {
                     addMuted(currentPage, "$chain: \$${amount.toPlainString()}\n")
                     addMuted(currentPage, "  (non-refundable)\n\n")
                 } else {

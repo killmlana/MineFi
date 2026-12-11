@@ -3,6 +3,7 @@ package com.minefi
 import com.minefi.listeners.PlayerListener
 import com.minefi.merkle.BalanceLeaf
 import com.minefi.merkle.MerkleTree
+import com.minefi.merkle.convertUsdLiabilitiesToWei
 import com.minefi.price.PriceService
 import com.minefi.provider.CryptoProvider
 import com.minefi.provider.PaymentProvider
@@ -15,13 +16,15 @@ import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.math.BigDecimal
+import java.math.BigInteger
 
 class MineFiPlugin : JavaPlugin() {
 
     lateinit var db: Database
     val priceService = PriceService()
     val providers = mutableMapOf<String, PaymentProvider>()
-    var currentMerkleTree: MerkleTree? = null
+    @Volatile var currentMerkleTree: MerkleTree? = null
+    @Volatile var currentMerkleBalances: Map<String, BigInteger> = emptyMap()
 
     override fun onEnable() {
         saveDefaultConfig()
@@ -84,21 +87,27 @@ class MineFiPlugin : JavaPlugin() {
 
     private fun publishMerkleRoot(crypto: CryptoProvider, contractAddress: String, serverKey: String) {
         try {
-            val allPlayers = db.getAllBalances()
-            if (allPlayers.isEmpty()) return
+            val chain = crypto.currencies.single()
+            val cryptoBalances = db.getCryptoWithdrawableByWallet(chain)
+            if (cryptoBalances.isEmpty()) return
 
-            val leaves = allPlayers.map { (uuid, balance) ->
-                val player = db.getPlayer(uuid) ?: return@map null
-                val weiBalance = balance.multiply(BigDecimal.TEN.pow(18)).toBigInteger()
-                BalanceLeaf(player.walletAddress, weiBalance)
-            }.filterNotNull()
+            val ethUsd = priceService.getEthUsdPrice()
+            if (ethUsd <= BigDecimal.ZERO) {
+                logger.warning("Skipping Merkle root: ETH/USD price is unavailable")
+                return
+            }
+
+            val balancesWei = convertUsdLiabilitiesToWei(cryptoBalances, ethUsd)
+            val leaves = balancesWei.map { (address, weiBalance) ->
+                BalanceLeaf(address, weiBalance)
+            }
 
             if (leaves.isEmpty()) return
 
             val tree = MerkleTree(leaves)
-            currentMerkleTree = tree
-
             val txHash = crypto.chainService.vaultUpdateRoot(serverKey, contractAddress, tree.root)
+            currentMerkleBalances = balancesWei
+            currentMerkleTree = tree
             logger.info("Merkle root published: ${tree.rootHex()} tx=$txHash")
         } catch (e: Exception) {
             logger.warning("Failed to publish Merkle root: ${e.message}")

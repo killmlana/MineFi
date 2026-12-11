@@ -2,6 +2,7 @@ package com.minefi.merkle
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
+import java.math.BigDecimal
 import java.math.BigInteger
 
 class MerkleTreeTest {
@@ -69,5 +70,27 @@ class MerkleTreeTest {
         )
         val tree = MerkleTree(leaves)
         assertEquals(32, tree.root.size)
+    }
+
+    @Test
+    fun `USD crypto liabilities are converted to wei at publication price`() {
+        val balances = mapOf(
+            "0xaaa" to BigDecimal("2000.00"),
+            "0xbbb" to BigDecimal("1.00"),
+            "0xzero" to BigDecimal.ZERO,
+        )
+
+        val converted = convertUsdLiabilitiesToWei(balances, BigDecimal("2000.00"))
+
+        assertEquals(BigInteger("1000000000000000000"), converted["0xaaa"])
+        assertEquals(BigInteger("500000000000000"), converted["0xbbb"])
+        assertFalse(converted.containsKey("0xzero"))
+    }
+
+    @Test
+    fun `liability conversion rejects a missing price`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            convertUsdLiabilitiesToWei(mapOf("0xaaa" to BigDecimal.ONE), BigDecimal.ZERO)
+        }
     }
 }

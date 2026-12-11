@@ -1,7 +1,9 @@
 package com.minefi.merkle
 
 import org.bouncycastle.jce.provider.BouncyCastleProvider
+import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 import java.security.MessageDigest
 import java.security.Security
 
@@ -9,6 +11,18 @@ data class BalanceLeaf(
     val address: String,
     val balance: BigInteger,
 )
+
+fun convertUsdLiabilitiesToWei(
+    balancesUsd: Map<String, BigDecimal>,
+    ethUsdPrice: BigDecimal,
+): Map<String, BigInteger> {
+    require(ethUsdPrice > BigDecimal.ZERO) { "ETH/USD price must be positive" }
+    return balancesUsd.mapValues { (_, usdBalance) ->
+        usdBalance.divide(ethUsdPrice, 18, RoundingMode.DOWN)
+            .movePointRight(18)
+            .toBigInteger()
+    }.filterValues { it > BigInteger.ZERO }
+}
 
 class MerkleTree(leaves: List<BalanceLeaf>) {
 
