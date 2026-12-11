@@ -215,6 +215,7 @@ MineFi/
 | [Redirect pages](docs/REDIRECT_PAGES.md) | Hosting Stripe/Razorpay success pages |
 | [Providers](docs/PROVIDERS.md) | Writing a new payment provider |
 | [Contract](docs/CONTRACT.md) | `MineFiVault.sol` reference |
+| [USDC](docs/USDC.md) | ERC-20 vault design and implementation status |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit |
 
 ## Known Issues

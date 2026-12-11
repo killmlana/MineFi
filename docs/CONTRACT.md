@@ -1,8 +1,10 @@
-# MineFiVault contract
+# MineFi vault contracts
 
 The on-chain escrow that holds player deposits, relays server-signed withdrawals, and anchors off-chain balances via a Merkle root so players can recover funds if the server goes dark.
 
 Source: [`contracts/MineFiVault.sol`](../contracts/MineFiVault.sol)
+
+The native-token vault is documented below. USDC and other ERC-20 assets use the separate [`MineFiTokenVault.sol`](../contracts/MineFiTokenVault.sol); see [USDC support](USDC.md) for its status and gas model.
 
 ## Model
 
@@ -142,6 +144,6 @@ The account that deploys the contract becomes the `server`. Keep its key in `ser
 
 ## What's missing
 
-The contract intentionally doesn't handle ERC-20 deposits — only native chain gas token. If you want stablecoin deposits, that's a new contract (add `IERC20 token` per vault instance, use `safeTransferFrom` in `deposit`, track per-token balances). Same threat model applies.
+The native vault intentionally handles only the chain's native gas token. ERC-20 deposits use a separate token-specific vault so their accounting and gas behavior cannot be confused with native deposits.
 
-There's also no admin upgrade path, no pausing, no fee accrual. It's deliberately minimal — the trust assumption is "server holds the hot wallet key," and anything beyond that gets layered on top off-chain.
+Neither vault has an admin upgrade path, pausing, or fee accrual. They're deliberately minimal — the trust assumption is "server holds the hot wallet key," and anything beyond that gets layered on top off-chain.
