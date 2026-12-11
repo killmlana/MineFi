@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    name: Build draft release
+    name: Build release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -31,8 +31,10 @@ jobs:
         shell: bash
         run: |
           cd build/libs
-          sha256sum MineFi-*.jar > "MineFi-${GITHUB_REF_NAME#v}.jar.sha256"
-      - name: Create draft release
+          artifact=$(find . -maxdepth 1 -name 'MineFi-*.jar' -printf '%f\n')
+          test "$(printf '%s\n' "$artifact" | wc -l)" -eq 1
+          sha256sum "$artifact" > "${artifact}.sha256"
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

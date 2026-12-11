@@ -66,7 +66,7 @@ graph TB
     end
 
     Crypto --> WC[WalletConnect v2 Relay]
-    Crypto --> Chain[ChainService / web3j]
+    Crypto --> Chain[ChainService / JSON-RPC]
     Chain --> Contract[MineFiVault.sol]
     Stripe --> StripeAPI[Stripe API]
     Razorpay --> RzpAPI[Razorpay API]
@@ -165,7 +165,7 @@ Full reference in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ```bash
 ./gradlew shadowJar
-cp build/libs/MineFi-1.0.0.jar /path/to/server/plugins/
+cp build/libs/MineFi-1.0.1-mc1.16.2-26.4.jar /path/to/server/plugins/
 ```
 
 Restart once to write `plugins/MineFi/config.yml`, fill in your keys, restart again.
@@ -206,7 +206,7 @@ MineFi/
 | [`map/`](src/main/kotlin/com/minefi/map/) | QR code and receipt rendering on Minecraft maps |
 | [`gui/`](src/main/kotlin/com/minefi/gui/) | Book-based in-game menu with clickable buttons |
 | [`vault/`](src/main/kotlin/com/minefi/vault/) | Vault economy bridge |
-| [`chain/`](src/main/kotlin/com/minefi/chain/) | [web3j](https://github.com/hyperledger/web3j) RPC, transaction signing, contract calls |
+| [`chain/`](src/main/kotlin/com/minefi/chain/) | EVM JSON-RPC, transaction signing, and contract calls |
 
 ## Documentation
 
