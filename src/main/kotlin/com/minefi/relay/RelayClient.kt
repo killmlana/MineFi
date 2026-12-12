@@ -1,9 +1,15 @@
 package com.minefi.relay
 
 import com.google.gson.Gson
-import okhttp3.*
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.WebSocket
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Logger
 
 class RelayClient(
@@ -13,61 +19,97 @@ class RelayClient(
     private val onMessage: (topic: String, message: String) -> Unit,
 ) {
 
-    private val client = OkHttpClient.Builder()
-        .readTimeout(0, TimeUnit.MILLISECONDS)
+    private val client = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(10))
         .build()
     private val gson = Gson()
     private var ws: WebSocket? = null
     private val subscriptions = ConcurrentHashMap<String, String>()
+    private val reconnectScheduled = AtomicBoolean(false)
+    private val connectionGeneration = AtomicLong()
     private var reconnectAttempts = 0
     private val maxReconnectAttempts = 10
     @Volatile private var running = false
 
     fun connect() {
         running = true
+        reconnectScheduled.set(false)
+        val generation = connectionGeneration.incrementAndGet()
+        ws?.sendClose(WebSocket.NORMAL_CLOSURE, "Reconnecting")
+        ws = null
         val auth = RelayAuth.generateAuthJwt(relayUrl)
         val url = "$relayUrl/?auth=$auth&projectId=$projectId"
-        val request = Request.Builder().url(url).build()
-        ws = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
+        val textBuffer = StringBuilder()
+        client.newWebSocketBuilder().buildAsync(URI.create(url), object : WebSocket.Listener {
+            override fun onOpen(webSocket: WebSocket) {
+                if (!running || generation != connectionGeneration.get()) {
+                    webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "Stale connection")
+                    return
+                }
+                ws = webSocket
                 logger.info("Connected to WalletConnect relay")
                 reconnectAttempts = 0
                 resubscribeAll()
+                webSocket.request(1)
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                handleMessage(text)
+            override fun onText(
+                webSocket: WebSocket,
+                data: CharSequence,
+                last: Boolean,
+            ): java.util.concurrent.CompletionStage<*>? {
+                textBuffer.append(data)
+                if (last) {
+                    val message = textBuffer.toString()
+                    textBuffer.setLength(0)
+                    handleMessage(message)
+                }
+                webSocket.request(1)
+                return null
             }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                logger.warning("Relay connection failed: ${t.message}")
-                if (running) scheduleReconnect()
+            override fun onError(webSocket: WebSocket, error: Throwable) {
+                logger.warning("Relay connection failed: ${error.message}")
+                if (running) scheduleReconnect(generation)
             }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            override fun onClose(
+                webSocket: WebSocket,
+                statusCode: Int,
+                reason: String,
+            ): java.util.concurrent.CompletionStage<*>? {
                 logger.info("Relay connection closed: $reason")
-                if (running) scheduleReconnect()
+                if (generation == connectionGeneration.get()) ws = null
+                if (running) scheduleReconnect(generation)
+                return null
             }
-        })
+        }).whenComplete { _, error ->
+            if (error != null) {
+                logger.warning("Relay connection failed: ${error.message}")
+                if (running) scheduleReconnect(generation)
+            }
+        }
     }
 
     fun disconnect() {
         running = false
-        ws?.close(1000, "Plugin shutdown")
-        client.dispatcher.executorService.shutdown()
+        connectionGeneration.incrementAndGet()
+        reconnectScheduled.set(false)
+        ws?.sendClose(WebSocket.NORMAL_CLOSURE, "Plugin shutdown")
+        ws = null
     }
 
     fun subscribe(topic: String) {
         val id = JsonRpc.nextId()
         val msg = gson.toJson(JsonRpc.subscribeRequest(id, topic))
-        ws?.send(msg)
+        ws?.sendText(msg, true)
     }
 
     fun publish(topic: String, message: String, tag: Int, ttl: Int = 300) {
         val id = JsonRpc.nextId()
         val msg = gson.toJson(JsonRpc.publishRequest(id, topic, message, ttl, tag))
         logger.info("Publishing to topic ${topic.take(8)}... tag=$tag")
-        ws?.send(msg)
+        ws?.sendText(msg, true)
     }
 
     private fun handleMessage(text: String) {
@@ -86,18 +128,21 @@ class RelayClient(
         subscriptions.keys.forEach { subscribe(it) }
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(generation: Long) {
+        if (generation != connectionGeneration.get()) return
+        if (!reconnectScheduled.compareAndSet(false, true)) return
         if (reconnectAttempts >= maxReconnectAttempts) {
             logger.severe("Max reconnect attempts reached")
+            reconnectScheduled.set(false)
             return
         }
         reconnectAttempts++
         val delay = minOf(1000L * (1 shl reconnectAttempts), 60_000L)
         logger.info("Reconnecting in ${delay}ms (attempt $reconnectAttempts)")
-        Thread {
-            Thread.sleep(delay)
-            if (running) connect()
-        }.start()
+        CompletableFuture.runAsync(
+            { if (running && generation == connectionGeneration.get()) connect() },
+            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS),
+        )
     }
 
     fun addSubscription(topic: String) {

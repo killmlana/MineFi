@@ -3,13 +3,11 @@ package com.minefi.provider
 import com.minefi.MineFiPlugin
 import com.minefi.map.QrGenerator
 import com.google.gson.JsonParser
+import com.minefi.net.HttpTransport
 import net.md_5.bungee.api.chat.ClickEvent
 import net.md_5.bungee.api.chat.HoverEvent
 import net.md_5.bungee.api.chat.TextComponent
 import net.md_5.bungee.api.chat.hover.content.Text
-import okhttp3.*
-import okhttp3.Credentials as OkCredentials
-import okhttp3.MediaType.Companion.toMediaType
 import org.bukkit.Material
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.entity.Player
@@ -17,6 +15,8 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.MapMeta
 import org.bukkit.map.*
 import java.util.UUID
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,7 +32,6 @@ class RazorpayProvider : PaymentProvider {
     private var currency = "inr"
     private var pollIntervalSeconds = 10L
     private var successUrl = "https://minefi.saikia.me/success"
-    private val httpClient = OkHttpClient()
     private val pendingOrders = ConcurrentHashMap<String, PendingOrder>()
     private val playerMapViews = ConcurrentHashMap<UUID, MapView>()
 
@@ -144,16 +143,12 @@ class RazorpayProvider : PaymentProvider {
         val base = """{"amount":$amountPaise,"currency":"${currency.uppercase()}","description":"MineFi Balance - ${player.name}","callback_url":"$successUrl","callback_method":"get","notes":$notes"""
 
         val upiJson = """$base,"upi_link":true}"""
-        val upiBody = RequestBody.create(JSON_MEDIA_TYPE, upiJson)
-        val upiRequest = Request.Builder()
-            .url("https://api.razorpay.com/v1/payment_links")
-            .post(upiBody)
-            .header("Authorization", OkCredentials.basic(keyId, keySecret))
-            .build()
-
-        val upiResponse = httpClient.newCall(upiRequest).execute()
-        val upiResponseBody = upiResponse.body?.string() ?: ""
-        val upiObj = JsonParser.parseString(upiResponseBody).asJsonObject
+        val upiResponse = HttpTransport.postJson(
+            "https://api.razorpay.com/v1/payment_links",
+            upiJson,
+            mapOf("Authorization" to basicAuth()),
+        )
+        val upiObj = JsonParser().parse(upiResponse.body).asJsonObject
 
         if (upiObj.has("id") && upiObj.has("short_url")) {
             val id = upiObj.get("id").asString
@@ -163,16 +158,12 @@ class RazorpayProvider : PaymentProvider {
         }
 
         val json = """$base}"""
-        val body = RequestBody.create(JSON_MEDIA_TYPE, json)
-        val request = Request.Builder()
-            .url("https://api.razorpay.com/v1/payment_links")
-            .post(body)
-            .header("Authorization", OkCredentials.basic(keyId, keySecret))
-            .build()
-
-        val response = httpClient.newCall(request).execute()
-        val responseBody = response.body?.string() ?: return null
-        val obj = JsonParser.parseString(responseBody).asJsonObject
+        val response = HttpTransport.postJson(
+            "https://api.razorpay.com/v1/payment_links",
+            json,
+            mapOf("Authorization" to basicAuth()),
+        )
+        val obj = JsonParser().parse(response.body).asJsonObject
         val id = obj.get("id")?.asString ?: return null
         val url = obj.get("short_url")?.asString ?: return null
         plugin.logger.info("Razorpay payment link created: $id")
@@ -201,14 +192,11 @@ class RazorpayProvider : PaymentProvider {
         val toRemove = mutableListOf<String>()
         for ((linkId, order) in pendingOrders) {
             try {
-                val request = Request.Builder()
-                    .url("https://api.razorpay.com/v1/payment_links/$linkId")
-                    .header("Authorization", OkCredentials.basic(keyId, keySecret))
-                    .build()
-
-                val response = httpClient.newCall(request).execute()
-                val body = response.body?.string() ?: continue
-                val obj = JsonParser.parseString(body).asJsonObject
+                val response = HttpTransport.get(
+                    "https://api.razorpay.com/v1/payment_links/$linkId",
+                    mapOf("Authorization" to basicAuth()),
+                )
+                val obj = JsonParser().parse(response.body).asJsonObject
                 val status = obj.get("status")?.asString
 
                 when (status) {
@@ -396,5 +384,8 @@ class RazorpayProvider : PaymentProvider {
         player.inventory.setItemInMainHand(mapItem)
     }
 
-    private val JSON_MEDIA_TYPE: okhttp3.MediaType = "application/json".toMediaType()
+    private fun basicAuth(): String {
+        val credentials = "$keyId:$keySecret".toByteArray(StandardCharsets.ISO_8859_1)
+        return "Basic ${Base64.getEncoder().encodeToString(credentials)}"
+    }
 }

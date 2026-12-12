@@ -87,13 +87,11 @@ Database operations are synchronized rather than pooled. For plugin-scale write 
 `build.gradle.kts` relocates these into `com.minefi.shaded.*` so they don't collide with other plugins on the classpath:
 
 - Kotlin stdlib (plenty of plugins ship their own)
-- okhttp3, okio
-- Gson (JSON and JSON-RPC)
 - zxing (QR generation)
 - bouncycastle (Keccak-256, EIP-712)
 - bStats (anonymous usage metrics)
 
-SQLite JDBC and server/plugin APIs are intentionally not shaded. CI checks the release JAR to prevent them from being bundled accidentally.
+HTTP and WebSocket traffic uses Java 11's built-in client. Gson, SQLite JDBC, and server/plugin APIs are supplied by the Bukkit-family server and intentionally not shaded. CI checks the release JAR to prevent them from being bundled accidentally.
 
 ## Out of scope right now
 

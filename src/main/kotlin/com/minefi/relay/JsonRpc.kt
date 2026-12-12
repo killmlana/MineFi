@@ -52,7 +52,7 @@ object JsonRpc {
 
     fun parseRelayMessage(json: String): RelayMessage? {
         return try {
-            val obj = JsonParser.parseString(json).asJsonObject
+            val obj = JsonParser().parse(json).asJsonObject
             RelayMessage(
                 id = obj.get("id")?.asLong ?: 0,
                 method = obj.get("method")?.asString,

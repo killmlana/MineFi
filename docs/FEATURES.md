@@ -94,6 +94,6 @@ Everything that can outlive a restart does:
 ## Developer ergonomics
 
 - One interface (`PaymentProvider`) for adding new payment methods — see [PROVIDERS.md](PROVIDERS.md).
-- Shaded fat JAR: drop and run, no dependency management.
+- Self-contained plugin JAR using only Java and libraries already supplied by supported Bukkit-family servers.
 - SQLite: zero external database.
 - All networking is async; nothing blocks the main thread on HTTP.

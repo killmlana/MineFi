@@ -5,10 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import com.minefi.net.HttpTransport
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -22,7 +19,6 @@ data class TransactionReceipt(
 
 class ChainService(private val rpcUrl: String, private val chainId: Long = 31337) {
 
-    private val client = OkHttpClient()
     private val requestIds = AtomicLong(1)
 
     fun getBalanceWei(address: String): BigInteger {
@@ -136,11 +132,7 @@ class ChainService(private val rpcUrl: String, private val chainId: Long = 31337
 
     fun getCurrentBlockNumber(): BigInteger = rpcQuantity("eth_blockNumber")
 
-    fun shutdown() {
-        client.dispatcher.executorService.shutdown()
-        client.connectionPool.evictAll()
-        client.cache?.close()
-    }
+    fun shutdown() = Unit
 
     private fun sendTransaction(
         privateKey: String,
@@ -191,26 +183,18 @@ class ChainService(private val rpcUrl: String, private val chainId: Long = 31337
             addProperty("method", method)
             add("params", JsonArray().apply { params.forEach { add(it.toJson()) } })
         }
-        val request = Request.Builder()
-            .url(rpcUrl)
-            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            val responseBody = response.body?.string()
-                ?: throw RuntimeException("RPC returned an empty response")
-            if (!response.isSuccessful) {
-                throw RuntimeException("RPC HTTP ${response.code}: ${responseBody.take(300)}")
-            }
-            val payload = JsonParser.parseString(responseBody).asJsonObject
-            val error = payload.getAsJsonObject("error")
-            if (error != null) {
-                val code = error.get("code")?.asInt
-                val message = error.get("message")?.asString ?: "Unknown RPC error"
-                throw RuntimeException(if (code == null) message else "$message ($code)")
-            }
-            return payload.get("result") ?: JsonNull.INSTANCE
+        val response = HttpTransport.postJson(rpcUrl, body.toString())
+        if (!response.isSuccessful) {
+            throw RuntimeException("RPC HTTP ${response.statusCode}: ${response.body.take(300)}")
         }
+        val payload = JsonParser().parse(response.body).asJsonObject
+        val error = payload.getAsJsonObject("error")
+        if (error != null) {
+            val code = error.get("code")?.asInt
+            val message = error.get("message")?.asString ?: "Unknown RPC error"
+            throw RuntimeException(if (code == null) message else "$message ($code)")
+        }
+        return payload.get("result") ?: JsonNull.INSTANCE
     }
 
     private fun Any.toJson(): JsonElement = when (this) {
@@ -234,8 +218,4 @@ class ChainService(private val rpcUrl: String, private val chainId: Long = 31337
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
-    private companion object {
-        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-    }
 }

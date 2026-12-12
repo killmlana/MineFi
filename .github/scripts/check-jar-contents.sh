@@ -14,6 +14,9 @@ for prefix in \
   com/destroystokyo/ \
   net/md_5/bungee/ \
   net/milkbowl/vault/ \
+  com/google/gson/ \
+  okhttp3/ \
+  okio/ \
   org/sqlite/
 do
   if grep -q "^${prefix}" <<< "$contents"; then
@@ -22,4 +25,4 @@ do
   fi
 done
 
-echo "Release JAR contains no server, Vault, or SQLite classes"
+echo "Release JAR contains no server, Vault, Gson, OkHttp, Okio, or SQLite classes"

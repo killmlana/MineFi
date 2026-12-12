@@ -2,14 +2,13 @@ package com.minefi.provider
 
 import com.minefi.MineFiPlugin
 import com.minefi.map.QrGenerator
-import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.minefi.net.HttpTransport
 import net.md_5.bungee.api.ChatColor
 import net.md_5.bungee.api.chat.ClickEvent
 import net.md_5.bungee.api.chat.HoverEvent
 import net.md_5.bungee.api.chat.TextComponent
 import net.md_5.bungee.api.chat.hover.content.Text
-import okhttp3.*
 import org.bukkit.Material
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.entity.Player
@@ -32,8 +31,6 @@ class StripeProvider : PaymentProvider {
     private var pollIntervalSeconds = 30L
     private var successUrl = "https://minefi.saikia.me/success"
     private var cancelUrl = "https://minefi.saikia.me/failure"
-    private val httpClient = OkHttpClient()
-    private val gson = Gson()
     private val pendingSessions = ConcurrentHashMap<String, PendingCheckout>()
 
     private data class PendingCheckout(
@@ -96,28 +93,23 @@ class StripeProvider : PaymentProvider {
 
         plugin.server.scheduler.runTaskAsynchronously(plugin) { ->
             try {
-                val formBody = FormBody.Builder()
-                    .add("payment_method_types[]", "card")
-                    .add("line_items[0][price_data][currency]", this.currency)
-                    .add("line_items[0][price_data][product_data][name]", "MineFi Balance - ${player.name}")
-                    .add("line_items[0][price_data][unit_amount]", amountCents.toString())
-                    .add("line_items[0][quantity]", "1")
-                    .add("mode", "payment")
-                    .add("success_url", "$successUrl?session_id={CHECKOUT_SESSION_ID}")
-                    .add("cancel_url", cancelUrl)
-                    .add("metadata[player_uuid]", player.uniqueId.toString())
-                    .add("metadata[player_name]", player.name)
-                    .build()
-
-                val request = Request.Builder()
-                    .url("https://api.stripe.com/v1/checkout/sessions")
-                    .post(formBody)
-                    .header("Authorization", "Bearer $secretKey")
-                    .build()
-
-                val response = httpClient.newCall(request).execute()
-                val body = response.body?.string() ?: ""
-                val json = JsonParser.parseString(body).asJsonObject
+                val response = HttpTransport.postForm(
+                    url = "https://api.stripe.com/v1/checkout/sessions",
+                    fields = listOf(
+                        "payment_method_types[]" to "card",
+                        "line_items[0][price_data][currency]" to this.currency,
+                        "line_items[0][price_data][product_data][name]" to "MineFi Balance - ${player.name}",
+                        "line_items[0][price_data][unit_amount]" to amountCents.toString(),
+                        "line_items[0][quantity]" to "1",
+                        "mode" to "payment",
+                        "success_url" to "$successUrl?session_id={CHECKOUT_SESSION_ID}",
+                        "cancel_url" to cancelUrl,
+                        "metadata[player_uuid]" to player.uniqueId.toString(),
+                        "metadata[player_name]" to player.name,
+                    ),
+                    headers = mapOf("Authorization" to "Bearer $secretKey"),
+                )
+                val json = JsonParser().parse(response.body).asJsonObject
 
                 if (json.has("id") && json.has("url")) {
                     val sessionId = json.get("id").asString
@@ -210,14 +202,11 @@ class StripeProvider : PaymentProvider {
         val toRemove = mutableListOf<String>()
         for ((sessionId, checkout) in pendingSessions) {
             try {
-                val request = Request.Builder()
-                    .url("https://api.stripe.com/v1/checkout/sessions/$sessionId")
-                    .header("Authorization", "Bearer $secretKey")
-                    .build()
-
-                val response = httpClient.newCall(request).execute()
-                val body = response.body?.string() ?: ""
-                val json = JsonParser.parseString(body).asJsonObject
+                val response = HttpTransport.get(
+                    "https://api.stripe.com/v1/checkout/sessions/$sessionId",
+                    mapOf("Authorization" to "Bearer $secretKey"),
+                )
+                val json = JsonParser().parse(response.body).asJsonObject
                 val status = json.get("payment_status")?.asString
 
                 if (status == "paid") {

@@ -65,7 +65,7 @@ class SessionManager(
             events = listOf("chainChanged", "accountsChanged"),
             metadataUrl = metadataUrl,
         )
-        val proposeId = JsonParser.parseString(proposePayload).asJsonObject.get("id").asLong
+        val proposeId = JsonParser().parse(proposePayload).asJsonObject.get("id").asLong
 
         val pairing = PendingPairing(
             playerUuid = playerUuid,
@@ -106,7 +106,7 @@ class SessionManager(
         try {
             val json = Crypto.decrypt(pairing.symmetricKey, encrypted)
             logger.info("Pairing response: ${json.take(200)}")
-            val obj = JsonParser.parseString(json).asJsonObject
+            val obj = JsonParser().parse(json).asJsonObject
 
             val result = obj.getAsJsonObject("result")
             if (result != null) {
@@ -147,7 +147,7 @@ class SessionManager(
         try {
             val json = Crypto.decrypt(pending.sessionKey, encrypted)
             logger.info("Session settle: ${json.take(200)}")
-            val obj = JsonParser.parseString(json).asJsonObject
+            val obj = JsonParser().parse(json).asJsonObject
 
             val method = obj.get("method")?.asString
             val id = obj.get("id")?.asLong ?: 0
@@ -192,7 +192,7 @@ class SessionManager(
     private fun handleSessionMessage(session: ActiveSession, encrypted: String) {
         try {
             val json = Crypto.decrypt(session.symmetricKey, encrypted)
-            val obj = JsonParser.parseString(json).asJsonObject
+            val obj = JsonParser().parse(json).asJsonObject
 
             val id = obj.get("id")?.asLong ?: return
             val result = obj.get("result")

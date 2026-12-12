@@ -1,17 +1,10 @@
 package com.minefi.price
 
 import com.google.gson.JsonParser
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import com.minefi.net.HttpTransport
 import java.math.BigDecimal
-import java.util.concurrent.TimeUnit
 
 class PriceService {
-
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
 
     private var cachedEthUsd: BigDecimal = BigDecimal.ZERO
     private var cachedUsdInr: BigDecimal = BigDecimal.ZERO
@@ -26,12 +19,8 @@ class PriceService {
         }
 
         try {
-            val request = Request.Builder()
-                .url("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd")
-                .build()
-            val response = httpClient.newCall(request).execute()
-            val body = response.body?.string() ?: return cachedEthUsd
-            val json = JsonParser.parseString(body).asJsonObject
+            val response = HttpTransport.get("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd")
+            val json = JsonParser().parse(response.body).asJsonObject
             val price = json.getAsJsonObject("ethereum")?.get("usd")?.asBigDecimal
             if (price != null) {
                 cachedEthUsd = price
@@ -49,12 +38,8 @@ class PriceService {
         }
 
         try {
-            val request = Request.Builder()
-                .url("https://api.coingecko.com/api/v3/simple/price?ids=usd-coin&vs_currencies=inr")
-                .build()
-            val response = httpClient.newCall(request).execute()
-            val body = response.body?.string() ?: return cachedUsdInr
-            val json = JsonParser.parseString(body).asJsonObject
+            val response = HttpTransport.get("https://api.coingecko.com/api/v3/simple/price?ids=usd-coin&vs_currencies=inr")
+            val json = JsonParser().parse(response.body).asJsonObject
             val rate = json.getAsJsonObject("usd-coin")?.get("inr")?.asBigDecimal
             if (rate != null) {
                 cachedUsdInr = rate
