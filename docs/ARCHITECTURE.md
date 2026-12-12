@@ -6,7 +6,7 @@ A tour of how MineFi is put together, aimed at anyone modifying the plugin or de
 
 **`MineFiPlugin`** is the entry point. It reads the config, enables each provider whose `enabled` flag is true, registers the Vault economy, and schedules the periodic Merkle root publisher.
 
-**`Database`** is a single SQLite file under `plugins/MineFi/minefi.db`. It holds seven tables:
+**`Database`** is a single SQLite file under `plugins/MineFi/minefi.db`. MineFi uses the SQLite JDBC driver supplied by the Bukkit-family server rather than bundling another native copy. It holds seven tables:
 
 - `players` — UUID to wallet address
 - `sessions` — persistent WalletConnect sessions (symmetric key, topic, expiry)
@@ -92,6 +92,8 @@ Database operations are synchronized rather than pooled. For plugin-scale write 
 - zxing (QR generation)
 - bouncycastle (Keccak-256, EIP-712)
 - bStats (anonymous usage metrics)
+
+SQLite JDBC and server/plugin APIs are intentionally not shaded. CI checks the release JAR to prevent them from being bundled accidentally.
 
 ## Out of scope right now
 

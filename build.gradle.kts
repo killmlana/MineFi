@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.minefi"
-version = "1.0.1"
+version = "1.0.2"
 
 repositories {
     mavenCentral()
@@ -21,13 +21,13 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.77")
-    implementation("org.xerial:sqlite-jdbc:3.45.1.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("org.bstats:bstats-bukkit:3.2.1")
 
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testImplementation("io.mockk:mockk:1.13.9")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.45.1.0")
 }
 
 tasks {
@@ -42,14 +42,14 @@ tasks {
         relocate("com.google.zxing", "com.minefi.shaded.zxing")
         relocate("org.bouncycastle", "com.minefi.shaded.bouncycastle")
         relocate("org.bstats", "com.minefi.shaded.bstats")
-        exclude("org/sqlite/native/FreeBSD/**")
-        exclude("org/sqlite/native/Linux-Android/**")
-        exclude("org/sqlite/native/Linux/arm/**")
-        exclude("org/sqlite/native/Linux/armv6/**")
-        exclude("org/sqlite/native/Linux/armv7/**")
-        exclude("org/sqlite/native/Linux/ppc64/**")
-        exclude("org/sqlite/native/Linux-Musl/x86/**")
-        exclude("org/sqlite/native/Windows/armv7/**")
+        minimize {
+            exclude(dependency("org.jetbrains.kotlin:.*:.*"))
+            exclude(dependency("com.squareup.okhttp3:.*:.*"))
+            exclude(dependency("com.squareup.okio:.*:.*"))
+            exclude(dependency("com.google.zxing:.*:.*"))
+            exclude(dependency("com.google.code.gson:gson:.*"))
+            exclude(dependency("org.bstats:.*:.*"))
+        }
     }
     test {
         useJUnitPlatform()

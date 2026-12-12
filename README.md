@@ -165,7 +165,7 @@ Full reference in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ```bash
 ./gradlew shadowJar
-cp build/libs/MineFi-1.0.1-mc1.16.2-26.4.jar /path/to/server/plugins/
+cp build/libs/MineFi-1.0.2-mc1.16.2-26.4.jar /path/to/server/plugins/
 ```
 
 Restart once to write `plugins/MineFi/config.yml`, fill in your keys, restart again.
