@@ -2,7 +2,7 @@
 set -euo pipefail
 
 for attempt in 1 2 3; do
-  if ./gradlew --no-daemon --max-workers=2 clean test shadowJar; then
+  if ./gradlew --no-daemon --max-workers=2 clean test shadowJar && .github/scripts/check-jar-contents.sh; then
     exit 0
   fi
 
